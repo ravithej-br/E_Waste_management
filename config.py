@@ -6,6 +6,12 @@ Every other module imports from here. Never hardcode magic numbers elsewhere.
 import os
 from pathlib import Path
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+except ImportError:
+    pass
+
 # ─────────────────────────────────────────────
 # ROOT PATHS (relative to project root)
 # ─────────────────────────────────────────────
@@ -55,10 +61,10 @@ STAGE1_EPOCHS  = 5
 STAGE2_LR      = 1e-4
 STAGE2_EPOCHS  = 10
 
-WEIGHT_DECAY       = 1e-4
-LABEL_SMOOTHING    = 0.1   # range 0.0-0.2; 0.1 is a good starting point
-EARLY_STOP_PATIENCE = 5    # stop if val loss doesn't improve for 5 epochs
-GRAD_CLIP_NORM      = 1.0  # gradient clipping max norm
+WEIGHT_DECAY        = 1e-4
+LABEL_SMOOTHING     = 0.1   # range 0.0-0.2; 0.1 is a good starting point
+EARLY_STOP_PATIENCE = 5     # stop if val loss doesn't improve for 5 epochs
+GRAD_CLIP_NORM      = 1.0   # gradient clipping max norm
 
 # Mixed precision
 USE_AMP = True             # torch.cuda.amp; set False on CPU
@@ -66,40 +72,66 @@ USE_AMP = True             # torch.cuda.amp; set False on CPU
 # ─────────────────────────────────────────────
 # EFFICIENTNET-B0 MODEL SETTINGS
 # ─────────────────────────────────────────────
-EFFICIENTNET_MODEL_NAME = "efficientnet_b0"  # timm model name
-MOBILENET_MODEL_NAME    = "mobilenetv3_small_100"  # timm model name
+EFFICIENTNET_MODEL_NAME = "efficientnet_b0"         # timm model name
+MOBILENET_MODEL_NAME    = "mobilenetv3_small_100"   # timm model name
 
 # ─────────────────────────────────────────────
-# CONFIDENCE / THRESHOLD SETTINGS
+# CONFIDENCE / THRESHOLD SETTINGS (Calibrated in Phase 3)
 # ─────────────────────────────────────────────
-# ⚠️  PLACEHOLDER – replace with the value chosen from your validation
-#     coverage-vs-accuracy curve in Phase 3.
-DEFAULT_CONFIDENCE_THRESHOLD = 0.70
-# Temperature scaling parameter – set to 1.0 until calibrated in Phase 3
-TEMPERATURE = 1.0
+# Empirically chosen from validation coverage-vs-accuracy curve:
+DEFAULT_CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.65"))
+# Calibrated Temperature scaling parameter (minimizes NLL on validation logits):
+TEMPERATURE = 0.4923
 
 # ─────────────────────────────────────────────
 # ONNX / QUANTIZATION SETTINGS
 # ─────────────────────────────────────────────
-ONNX_OPSET         = 17
-ONNX_FP32_NAME     = "efficientnet_b0_fp32.onnx"
-ONNX_INT8_NAME     = "efficientnet_b0_int8.onnx"
-ONNX_FP32_MOBILE   = "mobilenetv3_small_fp32.onnx"
+ONNX_OPSET          = 17
+ONNX_FP32_NAME      = "efficientnet_b0_fp32.onnx"
+ONNX_INT8_NAME      = "efficientnet_b0_int8.onnx"
+ONNX_FP32_MOBILE    = "mobilenetv3_small_fp32.onnx"
 CALIBRATION_SAMPLES = 200  # images from train split used for INT8 calibration
 
 # ─────────────────────────────────────────────
 # BACKEND SETTINGS
 # ─────────────────────────────────────────────
-MAX_UPLOAD_SIZE_MB  = 10
-ALLOWED_EXTENSIONS  = {".jpg", ".jpeg", ".png", ".webp"}
-CORS_ORIGINS        = ["*"]  # tighten before production
-RATE_LIMIT_PER_MIN  = 30
-NOMINATIM_USER_AGENT = "ewaste-classifier/1.0 (your-email@example.com)"  # FILL IN
+ENVIRONMENT          = os.getenv("ENVIRONMENT", "development").lower()
+MAX_UPLOAD_SIZE_MB   = 10
+ALLOWED_EXTENSIONS   = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_MIME_TYPES   = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
+_raw_cors            = os.getenv(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
+)
+CORS_ORIGINS         = [o.strip() for o in _raw_cors.split(",") if o.strip()]
+RATE_LIMIT_PER_MIN   = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
+NOMINATIM_USER_AGENT = os.getenv(
+    "NOMINATIM_USER_AGENT",
+    "ecoscan-ewaste-platform/1.0 (academic-demo@ecoscan.local)",
+)
 NOMINATIM_TIMEOUT    = 5     # seconds
 NOMINATIM_CACHE_TTL  = 3600  # seconds (1 hour)
 
 # ─────────────────────────────────────────────
 # LOGGING
 # ─────────────────────────────────────────────
-LOG_LEVEL = "INFO"
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 METRICS_LOG_DIR = PROJECT_ROOT / "logs"
+
+# Database & Auth Settings
+DEFAULT_SQLITE_PATH = DATA_DIR / "ecoscan.db"
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DEFAULT_SQLITE_PATH}")
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+_env_jwt_secret = os.getenv("JWT_SECRET_KEY")
+if ENVIRONMENT == "production" and not _env_jwt_secret:
+    raise RuntimeError("JWT_SECRET_KEY environment variable must be set in production.")
+JWT_SECRET_KEY = _env_jwt_secret or "ecoscan-dev-only-secret-key-do-not-use-in-prod-2026"
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24)))
+
+# Temporary Pickup Photo Consent Staging & Uploads
+TEMP_PHOTO_DIR = DATA_DIR / "temp_pickup_photos"
+PICKUP_UPLOADS_DIR = PROJECT_ROOT / "backend" / "uploads" / "pickups"
+TEMP_PHOTO_MAX_AGE_HOURS = 24

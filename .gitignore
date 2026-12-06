@@ -21,7 +21,19 @@ env/
 # Secrets and environment variables
 .env
 *.env
+!.env.example
+!frontend/.env.example
 secrets.yaml
+
+# Node / React frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Uploaded user files
+backend/uploads/
+data/temp_pickup_photos/
+data/uploads/
 
 # Jupyter checkpoints
 .ipynb_checkpoints/
@@ -32,6 +44,7 @@ secrets.yaml
 data/raw/
 data/processed/
 data/real_world_test/
+*.zip
 
 # Large model files – store on Google Drive / HuggingFace Hub
 models/checkpoints/*.pth
@@ -60,5 +73,9 @@ desktop.ini
 htmlcov/
 .coverage
 
-# Streamlit cache
-.streamlit/
+# Streamlit cache & secrets
+.streamlit/*
+!.streamlit/config.toml
+
+# SQLite databases
+*.db
