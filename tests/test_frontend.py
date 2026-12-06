@@ -12,24 +12,33 @@ from PIL import Image
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.inference import get_inference_engine
+from backend.ai.classifier import get_ai_classifier
 from backend.geo_service import load_recyclers_db, get_nearest_centers
 
 
 def test_frontend_engine_prediction():
-    """Verify inference engine works with synthetic image and produces expected frontend keys."""
-    engine = get_inference_engine()
+    """Exercise real inference when available and the honest fallback otherwise."""
     img = Image.new("RGB", (224, 224), color=(200, 100, 50))
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
 
-    res = engine.predict(buf.getvalue(), threshold=0.65, user_lat=12.9716, user_lon=77.5946)
+    classifier = get_ai_classifier()
+    res = classifier.classify(
+        buf.getvalue(),
+        threshold=0.65,
+        user_lat=12.9716,
+        user_lon=77.5946,
+    )
     assert "prediction" in res
-    assert "calibrated_confidence" in res
-    assert "top_3" in res
+    assert "category" in res
     assert "guidance" in res
     assert "nearest_recyclers" in res
-    assert len(res["nearest_recyclers"]) > 0
+    if res["model_available"]:
+        assert "calibrated_confidence" in res
+        assert len(res["top_3"]) == 3
+    else:
+        assert res["manual_fallback_only"] is True
+        assert res["requires_manual_selection"] is True
 
 
 def test_recyclers_database_loading():

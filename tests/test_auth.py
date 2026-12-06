@@ -6,10 +6,13 @@ Unit tests for user registration, authentication, and scan history.
 
 import sys
 from pathlib import Path
+import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+import frontend.auth as auth_module
+import frontend.utils.history as history_module
 from frontend.auth import register_user, authenticate_user, record_scan, get_user_history
 from frontend.utils.history import (
     get_user_stats,
@@ -21,7 +24,16 @@ from frontend.utils.history import (
 )
 
 
-def test_demo_user_authentication():
+@pytest.fixture
+def isolated_frontend_db(tmp_path, monkeypatch):
+    """Keep legacy Streamlit authentication tests away from the local user database."""
+    test_db_path = tmp_path / "users.db"
+    monkeypatch.setattr(auth_module, "DB_PATH", test_db_path)
+    monkeypatch.setattr(history_module, "DB_PATH", test_db_path)
+    auth_module.init_db()
+
+
+def test_demo_user_authentication(isolated_frontend_db):
     """Verify default demo user exists and authenticates with demo credentials."""
     ok, user = authenticate_user("demo", "demo123")
     assert ok is True
@@ -30,16 +42,15 @@ def test_demo_user_authentication():
     assert user["full_name"] == "Demo Researcher"
 
 
-def test_user_registration_and_login():
+def test_user_registration_and_login(isolated_frontend_db):
     """Verify new user registration and subsequent login."""
     test_uname = "tester_unit"
     test_email = "tester_unit@example.com"
     test_pass = "secret123"
 
     ok, msg = register_user(test_uname, test_email, "Unit Tester", test_pass)
-    # Could be true or already registered if rerun
-    if ok:
-        assert "success" in msg.lower()
+    assert ok is True
+    assert "success" in msg.lower()
 
     # Verify login
     login_ok, user_data = authenticate_user(test_uname, test_pass)
@@ -47,14 +58,14 @@ def test_user_registration_and_login():
     assert user_data["username"] == test_uname
 
 
-def test_invalid_login():
+def test_invalid_login(isolated_frontend_db):
     """Verify rejection of wrong passwords."""
     ok, user = authenticate_user("demo", "wrongpassword123")
     assert ok is False
     assert user is None
 
 
-def test_scan_history_recording():
+def test_scan_history_recording(isolated_frontend_db):
     """Verify recording and retrieval of scan history."""
     test_uname = "demo"
     record_scan(test_uname, "battery", 0.9452, "CRITICAL")
@@ -65,7 +76,7 @@ def test_scan_history_recording():
     assert latest["hazard_level"] == "CRITICAL"
 
 
-def test_history_filtering_and_stats():
+def test_history_filtering_and_stats(isolated_frontend_db):
     """Verify advanced history querying, filtering, metrics, and CSV export."""
     user = "tester_history"
     record_scan(user, "battery", 0.95, "CRITICAL")

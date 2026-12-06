@@ -76,6 +76,9 @@ class EfficientNetONNXClassifier(BaseEwasteClassifier):
         center_crop_fraction: float = 1.0,
     ) -> dict:
         if not self.is_available():
+            from backend.inference import validate_image_bytes
+
+            validate_image_bytes(image_bytes)
             # Honest manual-category fallback when weights are missing (never fabricated AI scores)
             classes = get_class_names()
             fallback_guidance = get_guidance("other", confidence=0.0, threshold=threshold)

@@ -55,17 +55,17 @@ api_logger = setup_structured_logging()
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     """Ensures DB schema and waste category catalog exist on startup."""
+    startup_engine = getattr(app_instance.state, "database_engine", None) or engine
+    session_factory = getattr(app_instance.state, "session_factory", None) or SessionLocal
+    init_database(startup_engine)
+    db = session_factory()
     try:
-        init_database(engine)
-        db = SessionLocal()
-        try:
-            seed_waste_categories(db)
-            db.commit()
-        finally:
-            db.close()
-    except Exception as exc:
-        api_logger.warning("Startup DB initialization warning: %s", exc)
-    purged_count = purge_expired_photos()
+        seed_waste_categories(db)
+        db.commit()
+    finally:
+        db.close()
+    photo_purger = getattr(app_instance.state, "photo_purger", None) or purge_expired_photos
+    purged_count = photo_purger()
     if purged_count:
         api_logger.info("expired_pickup_photos_purged", extra={"count": purged_count})
     yield
@@ -292,8 +292,7 @@ async def predict(
         )
 
     try:
-        engine_inst = get_inference_engine()
-        result = engine_inst.predict(
+        result = get_ai_classifier().classify(
             image_bytes=image_bytes,
             threshold=threshold,
             user_lat=user_lat,
@@ -326,10 +325,11 @@ async def predict(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid or corrupt image: {str(ve)}",
         )
-    except Exception as e:
+    except Exception:
+        api_logger.exception("Image classification failed.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Inference failure: {str(e)}",
+            detail="Image classification failed due to an internal processing error.",
         )
 
 

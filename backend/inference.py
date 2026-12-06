@@ -37,6 +37,15 @@ from backend.geo_service import get_nearest_centers
 logger = logging.getLogger("inference")
 
 
+def validate_image_bytes(image_bytes: bytes) -> None:
+    """Validate image integrity without requiring an inference model."""
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image.verify()
+    except Exception as exc:
+        raise ValueError(f"Corrupt or unreadable image file: {exc}") from exc
+
+
 class EwasteInferenceEngine:
     """
     Production ONNX Inference Engine for E-Waste Classification.
@@ -92,13 +101,8 @@ class EwasteInferenceEngine:
                                    center-crop before resize.  1.0 = full frame.
                                    Typical use: 0.65 for real-world wide-table photos.
         """
-        try:
-            pil_img = Image.open(io.BytesIO(image_bytes))
-            pil_img.verify()  # verify integrity
-            # Reopen after verify because verify can corrupt file pointer
-            pil_img = Image.open(io.BytesIO(image_bytes))
-        except Exception as e:
-            raise ValueError(f"Corrupt or unreadable image file: {str(e)}")
+        validate_image_bytes(image_bytes)
+        pil_img = Image.open(io.BytesIO(image_bytes))
 
         orig_w, orig_h = pil_img.size
         orig_format = pil_img.format or "UNKNOWN"

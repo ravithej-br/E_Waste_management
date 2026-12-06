@@ -4,7 +4,6 @@ tests/test_guidance.py
 Unit tests for the Guidance Engine and Knowledge Base integrity.
 """
 
-import pytest
 import sys
 from pathlib import Path
 
