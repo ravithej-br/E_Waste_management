@@ -242,6 +242,45 @@ def test_privacy_masking_for_unassigned_approved_vendor(workflow_setup):
     assert item["status"] == "requested"
 
 
+def test_pickup_details_are_limited_to_targeted_organization(workflow_setup):
+    client, session, tokens = workflow_setup
+    preferred_org = session.query(VendorProfile).filter_by(company_name="Peenya Eco Recyclers Pvt Ltd").one()
+    create_res = client.post(
+        "/api/pickups/",
+        json={
+            "item_category": "battery",
+            "estimated_quantity": "1 battery",
+            "locality": "Peenya",
+            "pin_code": "560058",
+            "address_line": "Private pickup address",
+            "contact_phone": "+91 98450 11111",
+            "preferred_organization_id": preferred_org.id,
+        },
+        headers={"Authorization": f"Bearer {tokens['citizen']}"},
+    )
+    assert create_res.status_code == 201
+    request_id = create_res.json()["id"]
+
+    authorized = client.get(
+        f"/api/pickups/{request_id}",
+        headers={"Authorization": f"Bearer {tokens['vendor1']}"},
+    )
+    assert authorized.status_code == 200
+    assert authorized.json()["address_line"].startswith("[Restricted")
+    assert authorized.json()["requester_name"] is None
+    assert authorized.json()["user_id"] is None
+
+    unrelated = client.get(
+        f"/api/pickups/{request_id}",
+        headers={"Authorization": f"Bearer {tokens['vendor2']}"},
+    )
+    assert unrelated.status_code == 200
+    assert unrelated.json()["address_line"].startswith("[Restricted")
+    assert unrelated.json()["contact_phone"] == "[Protected - Released upon Pickup Acceptance]"
+    assert unrelated.json()["additional_instructions"] is None
+    assert unrelated.json()["events"] == []
+
+
 def test_vendor_atomic_acceptance_and_privacy_unmasking(workflow_setup):
     client, session, tokens = workflow_setup
 
@@ -276,6 +315,8 @@ def test_vendor_atomic_acceptance_and_privacy_unmasking(workflow_setup):
     v2_headers = {"Authorization": f"Bearer {tokens['vendor2']}"}
     inspect_res = client.get(f"/api/pickups/{req_id}", headers=v2_headers)
     assert inspect_res.status_code == 200
+    assert inspect_res.json()["address_line"].startswith("[Restricted")
+    assert inspect_res.json()["contact_phone"] == "[Protected - Released upon Pickup Acceptance]"
     v2_data = inspect_res.json()
     assert v2_data["address_line"] == "[Restricted to Accepted Vendor - Locality: Peenya]"
     assert v2_data["contact_phone"] == "[Protected - Released upon Pickup Acceptance]"

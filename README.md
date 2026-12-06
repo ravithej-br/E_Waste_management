@@ -1,192 +1,138 @@
-# Lightweight EfficientNet-Based E-Waste Classification and Recycling Guidance System
+# EcoScan — Smart E-Waste Management & Recycling Platform
 
-> **5th Semester Mini-Project** | CSE | SDG 11 & SDG 12
-> Team Size: 4 | Timeline: 4 weeks | Zero cost
+> **B.E. Computer Science mini-project** | AI classification · recycler discovery · role-based pickup management
 
----
+EcoScan connects citizens, recycling organizations, and administrators through
+a React frontend and a FastAPI/SQLAlchemy backend. It reuses the repository's
+seven-class EfficientNet-B0 e-waste model and provides confidence-aware
+disposal guidance, location-based discovery, and an audited pickup workflow.
 
-## Quick Start
+## Quick start
 
-```bash
-# 1. Clone the repo
-git clone https://github.com/<your-org>/ewaste-classifier.git
-cd ewaste-classifier
+Prerequisites: Python 3.10+, Node.js 18+, and npm.
 
-# 2. Create a virtual environment (Python 3.10–3.12)
-python -m venv venv
-# Windows:
-venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
+### Windows PowerShell
 
-# 3. Install dependencies
-pip install --upgrade pip
-pip install torch==2.3.1 torchvision==0.18.1 --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements.txt
+```powershell
+git clone https://github.com/ravithej-br/E_Waste_management.git
+cd E_Waste_management
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r backend/requirements.txt
+Copy-Item .env.example .env
+python -m backend.db.seed
+npm --prefix frontend ci
+```
 
-# 4. Verify setup
-python scripts/verify_setup.py
+Start the backend and frontend in separate terminals from the repository root:
 
-# 5. Run the backend (after Phase 6)
+```powershell
+# Terminal 1
+.\.venv\Scripts\Activate.ps1
 uvicorn backend.main:app --reload
 
-# 6. Run the frontend (after Phase 7, in a separate terminal)
-streamlit run frontend/app.py
+# Terminal 2
+npm --prefix frontend run dev
 ```
 
----
+Open <http://localhost:5173>. Interactive API documentation is at
+<http://localhost:8000/docs>. Vite proxies `/api`, `/health`, and `/classes`
+to the local backend. Configure `VITE_API_URL` in `frontend/.env` only when
+using a different API host.
 
-## Folder Structure
+### AI model files
 
-```
-ewaste-classifier/
-├── classes.json                  # SINGLE SOURCE OF TRUTH for class labels
-├── config.py                     # All hyperparameters and paths
-├── requirements.txt              # Pinned local dependencies
-├── requirements_colab.txt        # Minimal Colab-only dependencies
-│
-├── data/
-│   ├── raw/                      # Downloaded raw images (git-ignored)
-│   ├── processed/
-│   │   ├── train/                # Training images by class folder
-│   │   ├── val/                  # Validation images by class folder
-│   │   └── test/                 # Test images by class folder
-│   ├── splits/                   # train.csv, val.csv, test.csv (in git)
-│   └── real_world_test/          # 20-30 phone photos for robustness testing
-│
-├── models/
-│   ├── checkpoints/              # .pth files (git-ignored, stored on Drive)
-│   └── onnx/                     # .onnx exported models (git-ignored)
-│
-├── notebooks/
-│   └── phase2_training.ipynb     # Colab training notebook
-│
-├── src/
-│   ├── dataset/                  # Dataset loading and preprocessing code
-│   ├── model/                    # Model definitions, training loops
-│   ├── guidance/                 # Knowledge base and hazard lookup
-│   └── utils/
-│       └── class_loader.py       # Shared label<->index converter
-│
-├── backend/
-│   ├── main.py                   # FastAPI application
-│   ├── requirements.txt          # Backend-specific pins (subset)
-│   └── recyclers_fallback.json   # Static Bengaluru recycler list
-│
-├── frontend/
-│   └── app.py                    # Streamlit application
-│
-├── tests/
-│   ├── unit/                     # Unit tests (guidance, threshold logic)
-│   ├── api/                      # FastAPI integration tests
-│   └── robustness/               # Brightness/blur/rotation tests
-│
-├── docs/
-│   └── report_assets/            # Figures, tables for the project report
-│
-├── scripts/
-│   └── verify_setup.py           # One-command environment check
-│
-└── .github/
-    └── workflows/
-        └── ci.yml                # GitHub Actions: lint + unit tests
-```
+The classifier uses actual ONNX inference when model files are available. It
+prefers `models/onnx/efficientnet_b0_int8.onnx`, then
+`models/onnx/efficientnet_b0_fp32.onnx`. These model artifacts are
+intentionally git-ignored; copy them from your project model storage into
+those paths on a fresh clone. Without model weights, the API reports an
+explicit manual-category fallback and never fabricates predictions. The
+ordered seven model labels are defined in [classes.json](./classes.json).
 
----
+## Local demonstration accounts
 
-## Architecture Overview
+Run `python -m backend.db.seed` to create the demo accounts and demonstration
+records in the configured local database.
 
-```
-[User Phone Camera / Browser Upload]
-            |
-            v
-  +-----------------------+
-  |   Streamlit Frontend  |  (Hugging Face Spaces or local)
-  |   - Image upload      |
-  |   - Webcam capture    |
-  |   - Results card      |
-  +-----------+-----------+
-              | HTTP POST /predict (multipart/form-data)
-              v
-  +-----------------------+
-  |   FastAPI Backend     |  (Render free tier or local)
-  |   - File validation   |
-  |   - Preprocess img    |
-  |   - ONNX inference    |
-  |   - Confidence check  |
-  |   - Hazard lookup     |
-  |   - Location lookup   |
-  +-----------+-----------+
-         /         \
-        v           v
-+------------+   +--------------------+
-| ONNX Model |   | Guidance Engine    |
-| (INT8 quan)|   | (knowledge_base.   |
-| EfficientN |   |  json + config.py  |
-| B0 ~5 MB)  |   |  threshold logic)  |
-+------------+   +--------------------+
-                        |
-                        v
-              +--------------------+
-              | Location Lookup    |
-              | OpenStreetMap      |
-              | Nominatim API      |
-              | (fallback: static  |
-              |  Bengaluru JSON)   |
-              +--------------------+
+| Role | Email | Password |
+|---|---|---|
+| Citizen | `user@citizendemo.in` | `UserPassword@123` |
+| Verified demo organization | `vendor@kspcb-demo.in` | `VendorPassword@123` |
+| Pending demo organization | `pending@peenya-demo.in` | `VendorPassword@123` |
+| Administrator | `admin@ecoscan.org` | `AdminPassword@123` |
+
+These credentials are strictly for local evaluation. Seeded organizations are
+marked **DEMO SAMPLE**. Their seeded approval status is test data, not evidence
+of real regulatory authorization. Do not seed demo users or credentials in
+production.
+
+## MVP functionality
+
+- **Citizens:** register and sign in; upload or capture an item photo; inspect
+  predicted category, confidence, and safe-disposal guidance; correct a
+  category; find verified organizations on a Leaflet/OpenStreetMap map; request,
+  track, and cancel eligible pickups; view notifications and account details.
+- **Organizations:** register pending verification; after approval, view
+  incoming requests, accept or reject eligible requests, schedule collections,
+  update pickup/recycling state, and view collection statistics.
+- **Administrators:** approve or reject organizations, manage accounts and
+  waste categories/guidance, monitor pickups, and view database-derived
+  analytics.
+- **AI:** uses real model inference when weights are installed, supports the
+  seven labels in `classes.json`, and requests manual selection below the
+  configurable confidence threshold (`CONFIDENCE_THRESHOLD`, default `0.65`).
+- **Location:** uses optional browser geolocation, manual location search,
+  cached/rate-limited OpenStreetMap geocoding, distance sorting, and Google
+  Maps direction links.
+- **Privacy and authorization:** backend JWT and role checks are authoritative.
+  Pickup private details are access-controlled, and staged photos require
+  explicit user consent and have metadata removed.
+
+See [docs/API.md](./docs/API.md) for the endpoint and authorization reference.
+
+## Repository layout
+
+```text
+backend/       FastAPI auth, AI, organizations, pickups, admin, database
+frontend/      React + Vite + Tailwind role-based web application
+src/           Training, model preprocessing, class loading and guidance
+models/        Local ONNX/checkpoint artifacts (git-ignored)
+data/          Local database, uploads and training data (git-ignored)
+tests/         Backend API and business-rule tests
+docs/API.md    REST API reference
+classes.json   Ordered model labels shared by training and inference
+config.py      Environment and project configuration
+.env.example   Local configuration template
 ```
 
----
+## Tests and build
 
-## Phases
+```powershell
+py -3.12 -m pytest -q
+npm --prefix frontend run build
+```
 
-| Phase | Topic | Week |
-|-------|-------|------|
-| 0 | Setup & Scaffold | 1 |
-| 1 | Dataset Collection & Cleaning | 1 |
-| 2 | Model Training (Colab) | 1–2 |
-| 3 | Evaluation & Calibration | 2 |
-| 4 | ONNX Export & Quantization | 2 |
-| 5 | Guidance Engine (JSON KB) | 2 |
-| 6 | FastAPI Backend | 3 |
-| 7 | Streamlit Frontend | 3 |
-| 8 | Deployment | 3 |
-| 9 | Testing & Robustness | 3 |
-| 10 | Documentation & Review | 4 |
-| 11 | Final Integration | 4 |
+Backend tests use isolated SQLite databases. Environmental impact metrics are
+explicitly estimates based on entered or category-average weights and
+documented category factors; they are not measured emissions data.
 
----
+## Configuration and deployment notes
 
-## Team Branches (Git Workflow)
+- Copy `.env.example` to `.env`. Never commit `.env` or private credentials.
+- Production requires `ENVIRONMENT=production` and a strong
+  `JWT_SECRET_KEY`. Set exact allowed frontend origins in `CORS_ORIGINS`.
+- SQLite is the local default. PostgreSQL can be selected with a SQLAlchemy
+  `DATABASE_URL` and its matching driver.
+- Provide the ONNX model separately when deploying if real inference is
+  required. Do not expose model or upload directories as public static files.
+- The public Nominatim geocoder has usage limits. Keep requests cached and do
+  not use it for bulk/high-volume geocoding.
+- Before public deployment, use HTTPS, production secret management,
+  database migrations/backups, durable private photo storage, and verified
+  real-world recycler authorization records.
 
-| Branch | Purpose |
-|--------|---------|
-| `main` | Stable, demo-ready code only. PR required. |
-| `develop` | Integration branch. Merge feature branches here. |
-| `feature/dataset` | Member A – Phase 1 dataset scripts |
-| `feature/training` | Member B – Phase 2 training notebook |
-| `feature/backend` | Member C – Phase 6 FastAPI backend |
-| `feature/frontend` | Member D – Phase 7 Streamlit frontend |
-
-**Commit message format:** `type(scope): short description`
-Examples:
-- `feat(dataset): add perceptual hash deduplication`
-- `fix(backend): handle corrupt image upload`
-- `docs(report): add confusion matrix figure`
-
----
-
-## Disclaimer
-
-This system provides **informational guidance only** and is **not** legal or
-official safety advice. Always consult CPCB/KSPCB authorised recyclers and
-follow India's E-Waste (Management) Rules 2022 for legal compliance.
-
----
-
-## SDG Alignment
-
-- **SDG 11** (Sustainable Cities): Nearest recycling centre lookup helps
-  urban residents responsibly dispose of e-waste.
-- **SDG 12** (Responsible Consumption): Hazard and handling guidance promotes
-  safe, informed consumer behaviour.
+Disposal guidance is informational and educational, not formal legal or
+certified hazardous-materials advice. Follow current local regulations and
+consult certified recycling professionals.

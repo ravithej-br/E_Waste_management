@@ -1,11 +1,10 @@
 """
 backend/photo_store.py
 ──────────────────────
-Opt-in temporary photo staging for pickup verification.
-By default, EcoScan AI processes images strictly in RAM with zero disk writes.
-Only when a user explicitly grants `photo_consent=True` is a stripped, resized
-JPEG saved temporarily for the assigned recycler's verification, and purged on
-request completion/cancellation.
+Opt-in photo staging for pickup verification.
+By default, AI classification runs strictly in RAM with zero disk writes.
+Only when a user explicitly grants `photo_consent=True` or uploads a pickup photo
+is a metadata-stripped, resized JPEG saved safely via UUID filename.
 """
 
 import io
@@ -15,48 +14,58 @@ from pathlib import Path
 from typing import Optional
 from PIL import Image, ImageOps
 
-from config import TEMP_PHOTO_DIR, TEMP_PHOTO_MAX_AGE_HOURS
+from config import TEMP_PHOTO_DIR, PICKUP_UPLOADS_DIR, TEMP_PHOTO_MAX_AGE_HOURS
 
 
-def stage_consented_photo(image_bytes: bytes) -> str:
-    """
-    Re-encodes the consented image as a clean RGB JPEG (max 800px) with all
-    EXIF metadata (including GPS/device tags) stripped, and saves it to
-    TEMP_PHOTO_DIR. Returns the generated filename token.
-    """
-    TEMP_PHOTO_DIR.mkdir(parents=True, exist_ok=True)
-
+def _clean_and_save_jpeg(image_bytes: bytes, dest_dir: Path, prefix: str = "pickup") -> str:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    img = Image.open(io.BytesIO(image_bytes))
+    img.verify()
     img = Image.open(io.BytesIO(image_bytes))
     img = ImageOps.exif_transpose(img)
     if img.mode != "RGB":
         img = img.convert("RGB")
-
-    # Resize to a reasonable verification thumbnail while preserving aspect ratio
     img.thumbnail((800, 800), Image.Resampling.BILINEAR)
 
-    filename = f"pickup_{uuid.uuid4().hex[:12]}.jpg"
-    dest_path = TEMP_PHOTO_DIR / filename
-
-    # Saving a fresh PIL image strips EXIF/IPTC/XMP metadata automatically
+    filename = f"{prefix}_{uuid.uuid4().hex[:12]}.jpg"
+    dest_path = dest_dir / filename
     img.save(dest_path, format="JPEG", quality=82, optimize=True)
     return filename
 
 
-def delete_staged_photo(filename: Optional[str]) -> bool:
-    """Safely removes a staged photo file if it exists inside TEMP_PHOTO_DIR."""
+def stage_consented_photo(image_bytes: bytes) -> str:
+    """Saves an EXIF-stripped JPEG thumbnail to TEMP_PHOTO_DIR."""
+    return _clean_and_save_jpeg(image_bytes, TEMP_PHOTO_DIR, prefix="pickup")
+
+
+def save_pickup_upload(image_bytes: bytes) -> str:
+    """Saves a validated, EXIF-stripped pickup photo to PICKUP_UPLOADS_DIR."""
+    return _clean_and_save_jpeg(image_bytes, PICKUP_UPLOADS_DIR, prefix="req")
+
+
+def resolve_pickup_photo_path(filename: Optional[str]) -> Optional[Path]:
+    """Safely locates a staged or uploaded pickup photo without allowing path traversal."""
     if not filename:
-        return False
-    # Prevent path traversal by using only the basename
+        return None
     safe_name = Path(filename).name
-    target = TEMP_PHOTO_DIR / safe_name
-    if target.exists() and target.is_file():
+    for directory in (PICKUP_UPLOADS_DIR, TEMP_PHOTO_DIR):
+        candidate = directory / safe_name
+        if candidate.exists() and candidate.is_file():
+            return candidate
+    return None
+
+
+def delete_staged_photo(filename: Optional[str]) -> bool:
+    """Safely removes a staged/uploaded photo file if it exists."""
+    target = resolve_pickup_photo_path(filename)
+    if target is not None:
         target.unlink()
         return True
     return False
 
 
 def purge_expired_photos(max_age_hours: int = TEMP_PHOTO_MAX_AGE_HOURS) -> int:
-    """Deletes staged photos older than max_age_hours. Returns count deleted."""
+    """Deletes temporary staged photos older than max_age_hours."""
     if not TEMP_PHOTO_DIR.exists():
         return 0
     cutoff = time.time() - (max_age_hours * 3600)

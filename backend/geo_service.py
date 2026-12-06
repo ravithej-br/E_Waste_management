@@ -1,21 +1,23 @@
 """
 backend/geo_service.py
 ──────────────────────
-Geographic Recycler Lookup Service for Bengaluru, Karnataka, India.
+Geographic Recycler Lookup & Responsible Geocoding Service.
 
 Combines:
-  1. OpenStreetMap (OSM) Nominatim API with strict rate-limiting & caching.
-  2. Authoritative Bengaluru Recycler Fallback Database (KSPCB & CPCB verified).
-  3. Proximity ranking via Haversine great-circle distance.
-  4. Material-specific filtering (only returns centers accepting the detected class).
+  1. Offline-first Bengaluru PIN & locality centroid lookup.
+  2. OpenStreetMap (OSM) Nominatim API with strict rate-limiting (<= 1 req/sec) & 1-hr TTL cache.
+  3. Authoritative Bengaluru Recycler Fallback Database (KSPCB & CPCB reference).
+  4. Proximity ranking via Haversine great-circle distance.
 """
 
+import asyncio
 import sys
 import time
 import math
 import json
 import logging
 from pathlib import Path
+from typing import Optional
 import httpx
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -26,22 +28,23 @@ from config import (
     NOMINATIM_TIMEOUT,
     NOMINATIM_CACHE_TTL,
 )
+from backend.pickups.geo_lookup import BENGALURU_PIN_CENTROIDS
 
 logger = logging.getLogger("geo_service")
 
 RECYCLERS_DB_PATH = Path(__file__).resolve().parent / "bengaluru_recyclers.json"
 
-# In-memory TTL cache for external Nominatim responses: {query_key: (timestamp, data)}
+# In-memory TTL caches for Nominatim responses
 _NOMINATIM_CACHE: dict[str, tuple[float, list]] = {}
+_GEOCODE_CACHE: dict[str, tuple[float, list]] = {}
 _LAST_REQUEST_TIMESTAMP = 0.0
 
-# Default Central Bengaluru coordinates (Majestic / Vidhana Soudha)
 DEFAULT_BLR_LAT = 12.9716
 DEFAULT_BLR_LON = 77.5946
 
 
 def load_recyclers_db() -> dict:
-    """Loads and returns the full Bengaluru recyclers JSON (all fields including hours & disposal steps)."""
+    """Loads and returns the full Bengaluru recyclers JSON."""
     if not RECYCLERS_DB_PATH.exists():
         logger.warning(f"Recyclers database not found at {RECYCLERS_DB_PATH}")
         return {"centers": []}
@@ -53,46 +56,38 @@ _CENTERS = load_recyclers_db().get("centers", [])
 
 
 def haversine_distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """
-    Computes great-circle distance in kilometers between two GPS coordinates
-    using the Haversine formula.
-    """
-    R = 6371.0  # Earth radius in kilometers
-
+    """Computes great-circle distance in kilometers between two GPS coordinates."""
+    R = 6371.0
     d_lat = math.radians(lat2 - lat1)
     d_lon = math.radians(lon2 - lon1)
-    a = (math.sin(d_lat / 2.0) ** 2 +
-         math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
-         math.sin(d_lon / 2.0) ** 2)
+    a = (
+        math.sin(d_lat / 2.0) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(d_lon / 2.0) ** 2
+    )
     c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
     return R * c
 
 
+def build_google_maps_directions_url(lat: float, lon: float) -> str:
+    return f"https://www.google.com/maps/dir/?api=1&destination={lat},{lon}"
+
+
 async def query_nominatim(lat: float, lon: float, category: str = "e-waste") -> list[dict]:
-    """
-    Queries OpenStreetMap Nominatim API for recycling facilities.
-    Enforces Nominatim Usage Policy:
-      - Custom identifiable User-Agent
-      - Max 1 request per second
-      - 5-second timeout
-      - 1-hour cache
-    """
+    """Queries OpenStreetMap Nominatim API with 1 req/sec rate limit and 1-hr TTL cache."""
     global _LAST_REQUEST_TIMESTAMP
     cache_key = f"{round(lat, 2)}_{round(lon, 2)}_{category}"
     now = time.time()
 
-    # Check Cache
     if cache_key in _NOMINATIM_CACHE:
         cached_time, cached_data = _NOMINATIM_CACHE[cache_key]
         if now - cached_time < NOMINATIM_CACHE_TTL:
-            logger.info("Serving Nominatim results from in-memory cache.")
             return cached_data
 
-    # Enforce 1 request per second rate-limit
     elapsed = now - _LAST_REQUEST_TIMESTAMP
     if elapsed < 1.0:
-        await httpx.AsyncClient().get("http://localhost", timeout=0.0) if False else None
-        time.sleep(1.0 - elapsed)
+        await asyncio.sleep(1.0 - elapsed)
     _LAST_REQUEST_TIMESTAMP = time.time()
 
     params = {
@@ -106,33 +101,105 @@ async def query_nominatim(lat: float, lon: float, category: str = "e-waste") -> 
 
     try:
         async with httpx.AsyncClient(timeout=NOMINATIM_TIMEOUT) as client:
-            resp = await client.get("https://nominatim.openstreetmap.org/search", params=params, headers=headers)
+            resp = await client.get(
+                "https://nominatim.openstreetmap.org/search",
+                params=params,
+                headers=headers,
+            )
             if resp.status_code == 200:
                 results = resp.json()
-                _NOMINATIM_CACHE[cache_key] = (now, results)
+                _NOMINATIM_CACHE[cache_key] = (time.time(), results)
                 return results
     except Exception as e:
-        logger.warning(f"Nominatim lookup failed: {e}. Falling back to KSPCB database.")
+        logger.warning(f"Nominatim lookup failed: {e}.")
+
+    return []
+
+
+async def geocode_location(query: str) -> list[dict]:
+    """
+    Resolves a user-entered PIN code, locality, or address into coordinates.
+    Checks offline Bengaluru PIN/locality table FIRST to avoid unnecessary external calls,
+    then falls back responsibly to cached/rate-limited Nominatim search.
+    """
+    global _LAST_REQUEST_TIMESTAMP
+    cleaned = (query or "").strip()
+    if not cleaned:
+        return []
+
+    lowered = cleaned.lower()
+    local_matches = []
+    for pin, (lat, lon, label) in BENGALURU_PIN_CENTROIDS.items():
+        if lowered == pin or lowered in label.lower():
+            local_matches.append({
+                "display_name": f"{label} (PIN {pin}), Bengaluru, Karnataka",
+                "latitude": lat,
+                "longitude": lon,
+                "pin_code": pin,
+                "source": "local_bengaluru_index",
+            })
+    if local_matches:
+        return local_matches[:5]
+
+    now = time.time()
+    cache_key = f"geo_{lowered}"
+    if cache_key in _GEOCODE_CACHE:
+        cached_time, cached_data = _GEOCODE_CACHE[cache_key]
+        if now - cached_time < NOMINATIM_CACHE_TTL:
+            return cached_data
+
+    elapsed = now - _LAST_REQUEST_TIMESTAMP
+    if elapsed < 1.0:
+        await asyncio.sleep(1.0 - elapsed)
+    _LAST_REQUEST_TIMESTAMP = time.time()
+
+    params = {
+        "q": cleaned,
+        "format": "json",
+        "limit": 5,
+        "addressdetails": 1,
+    }
+    headers = {"User-Agent": NOMINATIM_USER_AGENT}
+    try:
+        async with httpx.AsyncClient(timeout=NOMINATIM_TIMEOUT) as client:
+            resp = await client.get(
+                "https://nominatim.openstreetmap.org/search",
+                params=params,
+                headers=headers,
+            )
+            if resp.status_code == 200:
+                raw_results = resp.json()
+                formatted = [
+                    {
+                        "display_name": item.get("display_name", cleaned),
+                        "latitude": float(item["lat"]),
+                        "longitude": float(item["lon"]),
+                        "pin_code": (item.get("address") or {}).get("postcode"),
+                        "source": "openstreetmap_nominatim",
+                    }
+                    for item in raw_results
+                    if "lat" in item and "lon" in item
+                ]
+                _GEOCODE_CACHE[cache_key] = (time.time(), formatted)
+                return formatted
+    except Exception as exc:
+        logger.warning(f"Nominatim geocoding failed for '{cleaned}': {exc}")
 
     return []
 
 
 def get_nearest_centers(
-    user_lat: float | None = None,
-    user_lon: float | None = None,
-    class_name: str | None = None,
-    limit: int = 3
+    user_lat: Optional[float] = None,
+    user_lon: Optional[float] = None,
+    class_name: Optional[str] = None,
+    limit: int = 3,
 ) -> list[dict]:
-    """
-    Finds and ranks the closest authorized recycling facilities in Bengaluru.
-    Filters by accepted e-waste categories and computes exact distance in km.
-    """
+    """Finds and ranks the closest reference recycling facilities in Bengaluru."""
     lat = user_lat if user_lat is not None else DEFAULT_BLR_LAT
     lon = user_lon if user_lon is not None else DEFAULT_BLR_LON
 
     ranked = []
     for center in _CENTERS:
-        # Material filter
         if class_name and class_name != "other":
             accepted = center.get("categories_accepted", [])
             if class_name not in accepted:
@@ -143,8 +210,8 @@ def get_nearest_centers(
 
         entry = dict(center)
         entry["distance_km"] = round(dist, 2)
+        entry["directions_url"] = build_google_maps_directions_url(c_coords["lat"], c_coords["lon"])
         ranked.append(entry)
 
-    # Sort by proximity
     ranked.sort(key=lambda x: x["distance_km"])
     return ranked[:limit]

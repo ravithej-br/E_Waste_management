@@ -21,7 +21,19 @@ env/
 # Secrets and environment variables
 .env
 *.env
+!.env.example
+!frontend/.env.example
 secrets.yaml
+
+# Node / React frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Uploaded user files
+backend/uploads/
+data/temp_pickup_photos/
+data/uploads/
 
 # Jupyter checkpoints
 .ipynb_checkpoints/

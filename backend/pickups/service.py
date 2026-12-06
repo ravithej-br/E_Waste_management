@@ -2,16 +2,18 @@
 backend/pickups/service.py
 ──────────────────────────
 Core business logic and state machine engine for E-Waste Pickup Requests:
-  1. Citizen request initiation with automatic PIN centroid geocoding.
-  2. Atomic conditional acceptance (UPDATE ... WHERE vendor_id IS NULL) preventing race conditions.
-  3. Audited lifecycle transitions: requested -> accepted -> scheduled -> picked_up -> completed.
-  4. Privacy preservation with role-based selective unmasking.
-  5. Immutable event logging and cross-role notification dispatch.
+  1. Citizen request initiation with optional targeted verified organization & GPS coords.
+  2. Atomic conditional acceptance preventing double-booking race conditions.
+  3. Organization rejection (for targeted/assigned requests) with mandatory audit log.
+  4. Audited lifecycle transitions: requested -> accepted -> scheduled -> picked_up -> completed.
+  5. Privacy preservation with role-based selective unmasking.
+  6. Immutable event logging and cross-role notification dispatch.
 """
 
+import re
 import uuid
 from datetime import datetime, timezone
-from typing import Optional, List, Tuple
+from typing import Optional
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
@@ -25,16 +27,20 @@ from backend.db.models import (
     UserRole,
     VendorStatus,
     PickupStatus,
+    STATUS_INPUT_ALIASES,
+    to_canonical_status,
 )
 from backend.pickups.schemas import (
     PickupCreateRequest,
     PickupScheduleRequest,
     PickupActionRequest,
+    PickupStatusUpdateRequest,
     PickupResponse,
     RequestEventOut,
 )
-from backend.pickups.geo_lookup import lookup_pin_coordinates, calculate_haversine_distance
+from backend.pickups.geo_lookup import lookup_pin_coordinates
 from backend.photo_store import delete_staged_photo
+from backend.auth.dependencies import is_organization_role
 
 DEFAULT_HAZARDS = {
     "battery": "CRITICAL",
@@ -52,10 +58,20 @@ def utcnow():
 
 
 def generate_tracking_id() -> str:
-    """Produces human-readable unique tracking string (e.g. ECO-20261130-A1B2C3)."""
     date_str = datetime.now(timezone.utc).strftime("%Y%m%d")
     short_uuid = uuid.uuid4().hex[:6].upper()
     return f"ECO-{date_str}-{short_uuid}"
+
+
+def _infer_quantity_count(estimated_quantity: str, explicit_count: int) -> int:
+    if explicit_count and explicit_count > 1:
+        return explicit_count
+    match = re.search(r"\b(\d+)\b", estimated_quantity or "")
+    if match:
+        val = int(match.group(1))
+        if 1 <= val <= 10000:
+            return val
+    return max(1, explicit_count or 1)
 
 
 def create_pickup_request(
@@ -63,16 +79,39 @@ def create_pickup_request(
     user: User,
     payload: PickupCreateRequest,
 ) -> PickupRequest:
-    """Creates a new pickup request in 'requested' state and records creation audit event."""
+    """Creates a new pickup request in 'requested' (PENDING) state and records audit event."""
+    target_org_id = payload.preferred_organization_id or payload.organization_id
+    target_org: Optional[VendorProfile] = None
+    if target_org_id is not None:
+        target_org = db.query(VendorProfile).filter(VendorProfile.id == target_org_id).first()
+        if not target_org:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Selected recycling organization not found.")
+        if target_org.approval_status != VendorStatus.APPROVED.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Pickup requests can only be assigned to verified/approved recycling organizations.",
+            )
+
     tracking_id = generate_tracking_id()
     hazard = payload.hazard_level or DEFAULT_HAZARDS.get(payload.item_category.lower(), "MODERATE")
-    lat, lon, _ = lookup_pin_coordinates(payload.pin_code)
+
+    if payload.latitude is not None and payload.longitude is not None:
+        lat, lon = payload.latitude, payload.longitude
+    else:
+        lat, lon, _ = lookup_pin_coordinates(payload.pin_code)
+
+    qty_count = _infer_quantity_count(payload.estimated_quantity, payload.quantity_count)
+    extra_notes = payload.additional_instructions or payload.notes
 
     request = PickupRequest(
         tracking_id=tracking_id,
         user_id=user.id,
+        preferred_organization_id=target_org.id if target_org else None,
+        waste_item_id=payload.waste_item_id,
         item_category=payload.item_category.lower(),
         estimated_quantity=payload.estimated_quantity,
+        quantity_count=qty_count,
+        approx_weight_kg=payload.approx_weight_kg,
         hazard_level=hazard,
         status=PickupStatus.REQUESTED.value,
         locality=payload.locality,
@@ -81,30 +120,46 @@ def create_pickup_request(
         contact_phone=payload.contact_phone,
         latitude=lat,
         longitude=lon,
-        photo_consent=payload.photo_consent,
-        photo_filename=payload.photo_filename if payload.photo_consent else None,
+        preferred_date=payload.preferred_date,
+        preferred_time=payload.preferred_time,
+        additional_instructions=extra_notes,
+        photo_consent=bool(payload.photo_consent or payload.photo_filename),
+        photo_filename=payload.photo_filename if (payload.photo_consent or payload.photo_filename) else None,
     )
     db.add(request)
     db.flush()
 
-    # Immutable Audit Log
-    event = RequestEvent(
-        request_id=request.id,
-        actor_id=user.id,
-        previous_status=None,
-        new_status=PickupStatus.REQUESTED.value,
-        notes=payload.notes or "Pickup request created by citizen",
+    db.add(
+        RequestEvent(
+            request_id=request.id,
+            actor_id=user.id,
+            previous_status=None,
+            new_status=PickupStatus.REQUESTED.value,
+            notes=extra_notes or "Pickup request created by citizen",
+        )
     )
-    db.add(event)
 
-    # In-app notification for requester
-    notif = Notification(
-        user_id=user.id,
-        title="Pickup Request Submitted",
-        message=f"Request {tracking_id} submitted for {payload.item_category}. Nearby authorized recyclers have been notified.",
-        link=f"/pickups/{request.id}",
+    db.add(
+        Notification(
+            user_id=user.id,
+            title="Pickup Request Submitted",
+            message=(
+                f"Request {tracking_id} submitted for {payload.item_category}."
+                + (f" Sent to {target_org.company_name}." if target_org else " Eligible verified recyclers notified.")
+            ),
+            link=f"/user/pickups/{request.id}",
+        )
     )
-    db.add(notif)
+
+    if target_org:
+        db.add(
+            Notification(
+                user_id=target_org.user_id,
+                title="New Direct Pickup Request",
+                message=f"New {payload.item_category} pickup request ({tracking_id}) in {payload.locality} ({payload.pin_code}).",
+                link=f"/organization/requests/{request.id}",
+            )
+        )
 
     db.commit()
     db.refresh(request)
@@ -118,8 +173,19 @@ def accept_pickup_request_atomically(
 ) -> PickupRequest:
     """
     Executes atomic conditional SQL update to claim a request.
-    Prevents double-booking / race conditions when multiple recyclers attempt to accept simultaneously.
+    Enforces targeted organization ownership when preferred_organization_id is set.
     """
+    existing = db.query(PickupRequest).filter(PickupRequest.id == request_id).first()
+    if not existing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pickup request not found")
+
+    my_org_id = vendor_user.vendor_profile.id if vendor_user.vendor_profile else None
+    if existing.preferred_organization_id is not None and existing.preferred_organization_id != my_org_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This pickup request was submitted to a different recycling organization.",
+        )
+
     now = utcnow()
     stmt = (
         update(PickupRequest)
@@ -138,36 +204,90 @@ def accept_pickup_request_atomically(
     db.commit()
 
     if result.rowcount == 0:
-        req = db.query(PickupRequest).filter(PickupRequest.id == request_id).first()
-        if not req:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pickup request not found")
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This pickup request has already been claimed or is no longer available.",
         )
 
-    # Re-fetch accepted request
     req = db.query(PickupRequest).filter(PickupRequest.id == request_id).first()
     company = vendor_user.vendor_profile.company_name if vendor_user.vendor_profile else vendor_user.full_name
 
-    # Immutable Audit Log
-    event = RequestEvent(
-        request_id=req.id,
-        actor_id=vendor_user.id,
-        previous_status=PickupStatus.REQUESTED.value,
-        new_status=PickupStatus.ACCEPTED.value,
-        notes=f"Accepted by verified vendor: {company}",
+    db.add(
+        RequestEvent(
+            request_id=req.id,
+            actor_id=vendor_user.id,
+            previous_status=PickupStatus.REQUESTED.value,
+            new_status=PickupStatus.ACCEPTED.value,
+            notes=f"Accepted by verified organization: {company}",
+        )
     )
-    db.add(event)
+    db.add(
+        Notification(
+            user_id=req.user_id,
+            title="Pickup Request Accepted",
+            message=f"Your e-waste request ({req.tracking_id}) was accepted by '{company}'. They will schedule collection soon.",
+            link=f"/user/pickups/{req.id}",
+        )
+    )
+    db.commit()
+    db.refresh(req)
+    return req
 
-    # Notification to citizen
-    notif = Notification(
-        user_id=req.user_id,
-        title="Pickup Request Accepted",
-        message=f"Your e-waste request ({req.tracking_id}) was accepted by '{company}'. They will schedule collection soon.",
-        link=f"/pickups/{req.id}",
+
+def reject_pickup_request(
+    db: Session,
+    actor_user: User,
+    request_id: int,
+    payload: PickupActionRequest,
+) -> PickupRequest:
+    """Allows a targeted organization (or assigned org before pickup, or admin) to reject a request."""
+    req = db.query(PickupRequest).filter(PickupRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pickup request not found")
+
+    is_admin = actor_user.role == UserRole.ADMIN.value
+    my_org_id = actor_user.vendor_profile.id if actor_user.vendor_profile else None
+    is_targeted_org = my_org_id is not None and req.preferred_organization_id == my_org_id
+    is_assigned_org = req.vendor_id == actor_user.id
+
+    if not (is_admin or is_targeted_org or is_assigned_org):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the selected or assigned recycling organization can reject this pickup request.",
+        )
+
+    if req.status not in (PickupStatus.REQUESTED.value, PickupStatus.ACCEPTED.value):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot reject request in '{req.status}' state.",
+        )
+
+    prev_status = req.status
+    reason = (payload.rejection_reason or payload.notes or "Organization unavailable for this collection slot.").strip()
+    req.status = PickupStatus.DECLINED.value
+    req.rejection_reason = reason
+    if req.vendor_id is None and is_targeted_org:
+        req.vendor_id = actor_user.id
+    req.updated_at = utcnow()
+
+    company = actor_user.vendor_profile.company_name if actor_user.vendor_profile else actor_user.full_name
+    db.add(
+        RequestEvent(
+            request_id=req.id,
+            actor_id=actor_user.id,
+            previous_status=prev_status,
+            new_status=PickupStatus.DECLINED.value,
+            notes=f"Rejected by {company}: {reason}",
+        )
     )
-    db.add(notif)
+    db.add(
+        Notification(
+            user_id=req.user_id,
+            title="Pickup Request Rejected",
+            message=f"Request {req.tracking_id} was rejected by '{company}'. Reason: {reason}",
+            link=f"/user/pickups/{req.id}",
+        )
+    )
     db.commit()
     db.refresh(req)
     return req
@@ -198,22 +318,23 @@ def schedule_pickup_request(
     req.scheduled_date = payload.scheduled_date
     req.updated_at = utcnow()
 
-    event = RequestEvent(
-        request_id=req.id,
-        actor_id=actor_user.id,
-        previous_status=prev_status,
-        new_status=PickupStatus.SCHEDULED.value,
-        notes=f"Scheduled for {payload.scheduled_date.strftime('%Y-%m-%d %H:%M')}. Notes: {payload.notes or 'None'}",
+    db.add(
+        RequestEvent(
+            request_id=req.id,
+            actor_id=actor_user.id,
+            previous_status=prev_status,
+            new_status=PickupStatus.SCHEDULED.value,
+            notes=f"Scheduled for {payload.scheduled_date.strftime('%Y-%m-%d %H:%M')}. Notes: {payload.notes or 'None'}",
+        )
     )
-    db.add(event)
-
-    notif = Notification(
-        user_id=req.user_id,
-        title="Pickup Scheduled",
-        message=f"Collection scheduled for {payload.scheduled_date.strftime('%d %b %Y, %I:%M %p')}.",
-        link=f"/pickups/{req.id}",
+    db.add(
+        Notification(
+            user_id=req.user_id,
+            title="Pickup Scheduled",
+            message=f"Collection for {req.tracking_id} scheduled for {payload.scheduled_date.strftime('%d %b %Y, %I:%M %p')}.",
+            link=f"/user/pickups/{req.id}",
+        )
     )
-    db.add(notif)
     db.commit()
     db.refresh(req)
     return req
@@ -243,22 +364,23 @@ def mark_request_picked_up(
     req.status = PickupStatus.PICKED_UP.value
     req.updated_at = utcnow()
 
-    event = RequestEvent(
-        request_id=req.id,
-        actor_id=actor_user.id,
-        previous_status=prev_status,
-        new_status=PickupStatus.PICKED_UP.value,
-        notes=payload.notes or "Item collected from citizen address",
+    db.add(
+        RequestEvent(
+            request_id=req.id,
+            actor_id=actor_user.id,
+            previous_status=prev_status,
+            new_status=PickupStatus.PICKED_UP.value,
+            notes=payload.notes or "Item collected from citizen address",
+        )
     )
-    db.add(event)
-
-    notif = Notification(
-        user_id=req.user_id,
-        title="E-Waste Collected",
-        message=f"Your e-waste item ({req.item_category}) has been collected by the recycling partner.",
-        link=f"/pickups/{req.id}",
+    db.add(
+        Notification(
+            user_id=req.user_id,
+            title="E-Waste Collected",
+            message=f"Your e-waste item ({req.item_category}) for {req.tracking_id} has been collected.",
+            link=f"/user/pickups/{req.id}",
+        )
     )
-    db.add(notif)
     db.commit()
     db.refresh(req)
     return req
@@ -270,7 +392,7 @@ def complete_pickup_request(
     request_id: int,
     payload: PickupActionRequest,
 ) -> PickupRequest:
-    """Marks pickup 'completed' after material arrives at certified facility."""
+    """Marks pickup 'completed' (RECYCLED) after material arrives at certified facility."""
     req = db.query(PickupRequest).filter(PickupRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pickup request not found")
@@ -290,27 +412,27 @@ def complete_pickup_request(
     req.completed_at = now
     req.updated_at = now
 
-    # Privacy data retention cleanup: purge temporary staged photo upon lifecycle completion
     if req.photo_filename:
         delete_staged_photo(req.photo_filename)
         req.photo_filename = None
 
-    event = RequestEvent(
-        request_id=req.id,
-        actor_id=actor_user.id,
-        previous_status=prev_status,
-        new_status=PickupStatus.COMPLETED.value,
-        notes=payload.notes or "E-waste securely transferred into authorized recycling process.",
+    db.add(
+        RequestEvent(
+            request_id=req.id,
+            actor_id=actor_user.id,
+            previous_status=prev_status,
+            new_status=PickupStatus.COMPLETED.value,
+            notes=payload.notes or "E-waste securely transferred into authorized recycling process.",
+        )
     )
-    db.add(event)
-
-    notif = Notification(
-        user_id=req.user_id,
-        title="Recycling Process Completed",
-        message=f"Request {req.tracking_id} successfully processed according to E-Waste Rules 2022. Thank you for protecting the environment!",
-        link=f"/pickups/{req.id}",
+    db.add(
+        Notification(
+            user_id=req.user_id,
+            title="Recycling Process Completed",
+            message=f"Request {req.tracking_id} successfully recycled according to E-Waste Rules 2022.",
+            link=f"/user/pickups/{req.id}",
+        )
     )
-    db.add(notif)
     db.commit()
     db.refresh(req)
     return req
@@ -322,12 +444,11 @@ def cancel_pickup_request(
     request_id: int,
     payload: PickupActionRequest,
 ) -> PickupRequest:
-    """Cancels a requested or accepted pickup request."""
+    """Cancels a pending, accepted, or scheduled pickup request."""
     req = db.query(PickupRequest).filter(PickupRequest.id == request_id).first()
     if not req:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pickup request not found")
 
-    # Only requester, assigned vendor, or admin can cancel
     is_requester = req.user_id == actor_user.id
     is_assigned_vendor = req.vendor_id == actor_user.id
     is_admin = actor_user.role == UserRole.ADMIN.value
@@ -335,10 +456,10 @@ def cancel_pickup_request(
     if not (is_requester or is_assigned_vendor or is_admin):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to cancel this pickup")
 
-    if req.status in (PickupStatus.PICKED_UP.value, PickupStatus.COMPLETED.value):
+    if req.status in (PickupStatus.PICKED_UP.value, PickupStatus.COMPLETED.value, PickupStatus.DECLINED.value, PickupStatus.CANCELLED.value):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Cannot cancel request in '{req.status}' state. Material has already been collected.",
+            detail=f"Cannot cancel request in '{req.status}' state.",
         )
 
     prev_status = req.status
@@ -348,34 +469,93 @@ def cancel_pickup_request(
         delete_staged_photo(req.photo_filename)
         req.photo_filename = None
 
-    event = RequestEvent(
-        request_id=req.id,
-        actor_id=actor_user.id,
-        previous_status=prev_status,
-        new_status=PickupStatus.CANCELLED.value,
-        notes=payload.notes or f"Cancelled by {actor_user.role} ({actor_user.full_name})",
+    db.add(
+        RequestEvent(
+            request_id=req.id,
+            actor_id=actor_user.id,
+            previous_status=prev_status,
+            new_status=PickupStatus.CANCELLED.value,
+            notes=payload.notes or f"Cancelled by {actor_user.role} ({actor_user.full_name})",
+        )
     )
-    db.add(event)
 
-    # Notify counterpart
     if is_requester and req.vendor_id:
-        db.add(Notification(
-            user_id=req.vendor_id,
-            title="Pickup Cancelled",
-            message=f"Pickup {req.tracking_id} was cancelled by citizen.",
-            link=f"/pickups/{req.id}",
-        ))
+        db.add(
+            Notification(
+                user_id=req.vendor_id,
+                title="Pickup Cancelled",
+                message=f"Pickup {req.tracking_id} was cancelled by citizen.",
+                link=f"/organization/requests/{req.id}",
+            )
+        )
     elif not is_requester:
-        db.add(Notification(
-            user_id=req.user_id,
-            title="Pickup Cancelled",
-            message=f"Pickup {req.tracking_id} was cancelled. Reason: {payload.notes or 'No reason provided'}",
-            link=f"/pickups/{req.id}",
-        ))
+        db.add(
+            Notification(
+                user_id=req.user_id,
+                title="Pickup Cancelled",
+                message=f"Pickup {req.tracking_id} was cancelled. Reason: {payload.notes or 'No reason provided'}",
+                link=f"/user/pickups/{req.id}",
+            )
+        )
 
     db.commit()
     db.refresh(req)
     return req
+
+
+def update_pickup_status_unified(
+    db: Session,
+    actor_user: User,
+    request_id: int,
+    payload: PickupStatusUpdateRequest,
+) -> PickupRequest:
+    """
+    Unified status transition endpoint for verified organizations and admins.
+    Rejects regular citizen users with 403 Forbidden.
+    """
+    if not (is_organization_role(actor_user.role) or actor_user.role == UserRole.ADMIN.value):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Users cannot modify pickup collection statuses.",
+        )
+
+    target_raw = (payload.status or "").strip().upper()
+    normalized = STATUS_INPUT_ALIASES.get(target_raw)
+    if not normalized:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported status '{payload.status}'.",
+        )
+
+    if normalized == PickupStatus.ACCEPTED.value:
+        return accept_pickup_request_atomically(db, actor_user, request_id)
+    if normalized == PickupStatus.DECLINED.value:
+        return reject_pickup_request(
+            db,
+            actor_user,
+            request_id,
+            PickupActionRequest(notes=payload.notes, rejection_reason=payload.rejection_reason),
+        )
+    if normalized == PickupStatus.SCHEDULED.value:
+        if payload.scheduled_date is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="scheduled_date is required when transitioning to SCHEDULED.",
+            )
+        return schedule_pickup_request(
+            db,
+            actor_user,
+            request_id,
+            PickupScheduleRequest(scheduled_date=payload.scheduled_date, notes=payload.notes),
+        )
+    if normalized == PickupStatus.PICKED_UP.value:
+        return mark_request_picked_up(db, actor_user, request_id, PickupActionRequest(notes=payload.notes))
+    if normalized == PickupStatus.COMPLETED.value:
+        return complete_pickup_request(db, actor_user, request_id, PickupActionRequest(notes=payload.notes))
+    if normalized == PickupStatus.CANCELLED.value:
+        return cancel_pickup_request(db, actor_user, request_id, PickupActionRequest(notes=payload.notes))
+
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid transition target '{payload.status}'.")
 
 
 def serialize_pickup(
@@ -385,8 +565,7 @@ def serialize_pickup(
 ) -> PickupResponse:
     """
     Applies role-based privacy masking.
-    Only the citizen requester, assigned vendor, or admin sees unmasked street address and direct phone.
-    All other viewers receive masked strings.
+    Only requester, assigned organization, or admin sees unmasked street address, exact coords, and direct phone.
     """
     is_requester = current_user.id == req.user_id
     is_assigned = (req.vendor_id is not None) and (current_user.id == req.vendor_id)
@@ -396,9 +575,14 @@ def serialize_pickup(
     if can_view_private:
         addr = req.address_line
         phone = req.contact_phone
+        lat = req.latitude
+        lon = req.longitude
+        photo_fname = req.photo_filename if req.photo_consent else None
     else:
         addr = f"[Restricted to Accepted Vendor - Locality: {req.locality}]"
         phone = "[Protected - Released upon Pickup Acceptance]"
+        lat, lon, _ = lookup_pin_coordinates(req.pin_code)
+        photo_fname = req.photo_filename if req.photo_consent else None
 
     vendor_name = None
     if req.assigned_vendor:
@@ -407,9 +591,9 @@ def serialize_pickup(
         else:
             vendor_name = req.assigned_vendor.full_name
 
+    pref_org_name = req.preferred_organization.company_name if req.preferred_organization else None
     requester_name = req.requester.full_name if req.requester else None
 
-    # Events mapping
     event_list = []
     if req.events:
         for ev in req.events:
@@ -424,6 +608,7 @@ def serialize_pickup(
                     actor_role=actor_role,
                     previous_status=ev.previous_status,
                     new_status=ev.new_status,
+                    canonical_status=to_canonical_status(ev.new_status),
                     notes=ev.notes,
                     timestamp=ev.timestamp,
                 )
@@ -436,19 +621,33 @@ def serialize_pickup(
         requester_name=requester_name,
         vendor_id=req.vendor_id,
         vendor_company=vendor_name,
+        preferred_organization_id=req.preferred_organization_id,
+        preferred_organization_name=pref_org_name,
+        waste_item_id=req.waste_item_id,
         item_category=req.item_category,
         estimated_quantity=req.estimated_quantity,
+        quantity_count=req.quantity_count or 1,
+        approx_weight_kg=req.approx_weight_kg,
         hazard_level=req.hazard_level,
         status=req.status,
+        canonical_status=to_canonical_status(req.status),
         locality=req.locality,
         pin_code=req.pin_code,
         address_line=addr,
         contact_phone=phone,
+        latitude=lat,
+        longitude=lon,
+        preferred_date=req.preferred_date,
+        preferred_time=req.preferred_time,
+        additional_instructions=req.additional_instructions,
+        rejection_reason=req.rejection_reason,
         photo_consent=req.photo_consent,
+        photo_filename=photo_fname,
         scheduled_date=req.scheduled_date,
         completed_at=req.completed_at,
         created_at=req.created_at,
         updated_at=req.updated_at,
         distance_km=distance_km,
         events=event_list,
+        status_history=event_list,
     )
