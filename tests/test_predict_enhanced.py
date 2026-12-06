@@ -18,7 +18,10 @@ from fastapi.testclient import TestClient
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import TEMP_PHOTO_DIR
+from config import MAX_UPLOAD_SIZE_MB, TEMP_PHOTO_DIR
+import backend.ai.router as ai_router_module
+import backend.main as main_module
+from backend.ai.classifier import EfficientNetONNXClassifier
 from backend.main import app
 from backend.photo_store import delete_staged_photo
 
@@ -30,6 +33,14 @@ def _make_jpeg_bytes(size=(400, 300), color=(80, 120, 160)) -> bytes:
     img = Image.new("RGB", size, color=color)
     img.save(buf, format="JPEG")
     return buf.getvalue()
+
+
+def _offline_classifier(monkeypatch):
+    classifier = EfficientNetONNXClassifier.__new__(EfficientNetONNXClassifier)
+    classifier._engine = None
+    classifier._load_error = "Model weights unavailable in test."
+    monkeypatch.setattr(classifier, "_try_load", lambda: None)
+    return classifier
 
 
 def test_predict_default_no_photo_consent():
@@ -79,7 +90,11 @@ def test_predict_uncertain_safeguard():
     assert res.status_code == 200
     data = res.json()
     assert data["is_confident"] is False
-    assert data["display_label"] == "uncertain"
+    if data["model_available"]:
+        assert data["display_label"] == "uncertain"
+    else:
+        assert data["display_label"] == "manual_selection_required"
+        assert data["manual_fallback_only"] is True
     assert data["requires_manual_selection"] is True
 
 
@@ -101,3 +116,52 @@ def test_health_includes_rate_limit_and_privacy_mode():
     data = res.json()
     assert "rate_limit_per_min" in data
     assert data["privacy_mode"] == "in_memory_default_with_opt_in_pickup_consent"
+
+
+def test_missing_model_uses_honest_fallback_on_both_predict_routes(monkeypatch):
+    classifier = _offline_classifier(monkeypatch)
+    monkeypatch.setattr(main_module, "get_ai_classifier", lambda: classifier)
+    monkeypatch.setattr(ai_router_module, "get_ai_classifier", lambda: classifier)
+    files = {"file": ("fallback.jpg", _make_jpeg_bytes(), "image/jpeg")}
+
+    legacy_response = client.post("/predict", files=files)
+    api_response = client.post("/api/ai/predict", files=files)
+
+    for response in (legacy_response, api_response):
+        assert response.status_code == 200
+        data = response.json()
+        assert data["model_available"] is False
+        assert data["manual_fallback_only"] is True
+        assert data["requires_manual_selection"] is True
+        assert data["confidence"] == 0.0
+        assert data["top_3"] == []
+
+
+def test_missing_model_fallback_still_rejects_corrupt_image(monkeypatch):
+    classifier = _offline_classifier(monkeypatch)
+    monkeypatch.setattr(ai_router_module, "get_ai_classifier", lambda: classifier)
+    files = {"file": ("corrupt.jpg", b"not an image", "image/jpeg")}
+
+    response = client.post("/api/ai/predict", files=files)
+
+    assert response.status_code == 400
+    assert "valid image" in response.json()["detail"].lower()
+
+
+def test_ai_predict_rejects_oversized_file_and_partial_coordinates():
+    oversized_file = {
+        "file": (
+            "oversized.jpg",
+            b"x" * (MAX_UPLOAD_SIZE_MB * 1024 * 1024 + 1),
+            "image/jpeg",
+        )
+    }
+    oversized_response = client.post("/api/ai/predict", files=oversized_file)
+    assert oversized_response.status_code == 413
+
+    image_file = {"file": ("coordinates.jpg", _make_jpeg_bytes(), "image/jpeg")}
+    coordinate_response = client.post(
+        "/api/ai/predict?user_lat=12.9",
+        files=image_file,
+    )
+    assert coordinate_response.status_code == 422

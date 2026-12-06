@@ -63,8 +63,9 @@ async def lifespan(app_instance: FastAPI):
             db.commit()
         finally:
             db.close()
-    except Exception as exc:
-        api_logger.warning("Startup DB initialization warning: %s", exc)
+    except Exception:
+        api_logger.exception("Database initialization failed during application startup.")
+        raise
     purged_count = purge_expired_photos()
     if purged_count:
         api_logger.info("expired_pickup_photos_purged", extra={"count": purged_count})
@@ -220,11 +221,21 @@ async def list_classes():
 @app.get("/recyclers", tags=["Recyclers"])
 async def list_recyclers(
     class_name: Optional[str] = Query(None, description="Filter by accepted e-waste class"),
-    user_lat: Optional[float] = Query(None, description="User latitude (default: Central Bengaluru 12.9716)"),
-    user_lon: Optional[float] = Query(None, description="User longitude (default: Central Bengaluru 77.5946)"),
+    user_lat: Optional[float] = Query(
+        None, ge=-90.0, le=90.0, description="User latitude (default: Central Bengaluru 12.9716)"
+    ),
+    user_lon: Optional[float] = Query(
+        None, ge=-180.0, le=180.0, description="User longitude (default: Central Bengaluru 77.5946)"
+    ),
     limit: int = Query(5, ge=1, le=20, description="Maximum number of centers to return"),
 ):
     """Returns reference Bengaluru e-waste recycling facilities ranked by proximity."""
+    if (user_lat is None) != (user_lon is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide both user_lat and user_lon, or omit both.",
+        )
+
     centers = get_nearest_centers(
         user_lat=user_lat,
         user_lon=user_lon,
@@ -234,9 +245,9 @@ async def list_recyclers(
     return {
         "count": len(centers),
         "user_coordinates": {
-            "lat": user_lat or 12.9716,
-            "lon": user_lon or 77.5946,
-            "is_default": user_lat is None or user_lon is None,
+            "lat": user_lat if user_lat is not None else 12.9716,
+            "lon": user_lon if user_lon is not None else 77.5946,
+            "is_default": user_lat is None,
         },
         "filter_class": class_name,
         "centers": centers,
@@ -254,8 +265,12 @@ async def predict(
         le=1.0,
         description="Confidence safeguard cutoff (default 0.65)",
     ),
-    user_lat: Optional[float] = Query(None, description="User GPS latitude for recycler ranking"),
-    user_lon: Optional[float] = Query(None, description="User GPS longitude for recycler ranking"),
+    user_lat: Optional[float] = Query(
+        None, ge=-90.0, le=90.0, description="User GPS latitude for recycler ranking"
+    ),
+    user_lon: Optional[float] = Query(
+        None, ge=-180.0, le=180.0, description="User GPS longitude for recycler ranking"
+    ),
     center_crop_fraction: float = Query(
         1.0,
         ge=0.3,
@@ -268,6 +283,12 @@ async def predict(
     ),
 ):
     """Classify uploaded e-waste image (legacy compatible endpoint)."""
+    if (user_lat is None) != (user_lon is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide both user_lat and user_lon, or omit both.",
+        )
+
     filename = file.filename or "upload.jpg"
     ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -277,7 +298,7 @@ async def predict(
         )
 
     max_bytes = MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    image_bytes = await file.read()
+    image_bytes = await file.read(max_bytes + 1)
 
     if len(image_bytes) == 0:
         raise HTTPException(
@@ -288,12 +309,12 @@ async def predict(
     if len(image_bytes) > max_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File size ({round(len(image_bytes) / (1024 * 1024), 2)} MB) exceeds {MAX_UPLOAD_SIZE_MB} MB limit.",
+            detail=f"File exceeds the {MAX_UPLOAD_SIZE_MB} MB upload limit.",
         )
 
     try:
-        engine_inst = get_inference_engine()
-        result = engine_inst.predict(
+        classifier = get_ai_classifier()
+        result = classifier.classify(
             image_bytes=image_bytes,
             threshold=threshold,
             user_lat=user_lat,
@@ -326,10 +347,14 @@ async def predict(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid or corrupt image: {str(ve)}",
         )
-    except Exception as e:
+    except Exception:
+        api_logger.exception(
+            "inference_failure",
+            extra={"request_id": getattr(request.state, "request_id", "unknown")},
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Inference failure: {str(e)}",
+            detail="Image inference failed due to an internal processing error.",
         )
 
 

@@ -28,7 +28,7 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('ecoscan_token'));
   const [loading, setLoading] = useState(Boolean(localStorage.getItem('ecoscan_token')));
 
-  const refreshProfile = useCallback(async () => {
+  const refreshProfile = useCallback(async ({ throwOnError = false } = {}) => {
     const activeToken = localStorage.getItem('ecoscan_token');
     if (!activeToken) {
       setUser(null);
@@ -40,11 +40,12 @@ export function AuthProvider({ children }) {
       setUser(data);
       localStorage.setItem('ecoscan_user', JSON.stringify(data));
       return data;
-    } catch {
+    } catch (error) {
       localStorage.removeItem('ecoscan_token');
       localStorage.removeItem('ecoscan_user');
       setToken(null);
       setUser(null);
+      if (throwOnError) throw error;
       return null;
     } finally {
       setLoading(false);
@@ -55,23 +56,38 @@ export function AuthProvider({ children }) {
     refreshProfile();
   }, [refreshProfile]);
 
+  const establishSession = async (data) => {
+    localStorage.setItem('ecoscan_token', data.access_token);
+    setToken(data.access_token);
+    try {
+      const profile = await refreshProfile({ throwOnError: true });
+      if (!profile) {
+        throw new Error('The authenticated profile response was empty.');
+      }
+      return profile;
+    } catch (cause) {
+      localStorage.removeItem('ecoscan_token');
+      localStorage.removeItem('ecoscan_user');
+      setToken(null);
+      setUser(null);
+      const error = new Error('Authentication succeeded, but the account profile could not be loaded.');
+      error.code = 'PROFILE_LOAD_FAILED';
+      error.cause = cause;
+      throw error;
+    }
+  };
+
   const login = async (emailOrUsername, password) => {
     const { data } = await authAPI.login({
       email_or_username: emailOrUsername,
       password,
     });
-    localStorage.setItem('ecoscan_token', data.access_token);
-    setToken(data.access_token);
-    const profile = await refreshProfile();
-    return profile || data;
+    return establishSession(data);
   };
 
   const register = async (payload) => {
     const { data } = await authAPI.register(payload);
-    localStorage.setItem('ecoscan_token', data.access_token);
-    setToken(data.access_token);
-    const profile = await refreshProfile();
-    return profile || data;
+    return establishSession(data);
   };
 
   const logout = () => {

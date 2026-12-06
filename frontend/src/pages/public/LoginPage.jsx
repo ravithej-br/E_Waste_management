@@ -30,6 +30,40 @@ const DEMO_ACCOUNTS = [
   },
 ];
 
+function getLoginErrorMessage(error) {
+  if (error.code === 'PROFILE_LOAD_FAILED') {
+    return 'Authentication succeeded, but your profile could not be loaded. Check the backend and try again.';
+  }
+  if (error.code === 'ERR_INVALID_URL') {
+    return 'The backend API URL is invalid. Check VITE_API_URL in frontend/.env.';
+  }
+
+  const status = error.response?.status;
+  const detailValue = error.response?.data?.detail;
+  const detail = typeof detailValue === 'string' ? detailValue : null;
+  if (status === 401) return 'Incorrect email/username or password.';
+  if (status === 403 && /inactive|disabled/i.test(detail || '')) {
+    return 'This account is inactive. Contact an administrator.';
+  }
+  if (status === 403) return detail || 'You are not allowed to sign in.';
+  if (status === 404) {
+    return 'The login API was not found. Check VITE_API_URL and confirm the backend is running.';
+  }
+  if ([502, 503, 504].includes(status)) {
+    return 'The backend is unavailable. Start the FastAPI server and try again.';
+  }
+  if (status >= 500) {
+    if (typeof error.response?.data === 'string') {
+      return 'The backend could not be reached through the frontend proxy. Start FastAPI and try again.';
+    }
+    return 'The backend encountered a server error. Check its terminal output and try again.';
+  }
+  if (!error.response) {
+    return 'Cannot reach the backend. Check VITE_API_URL and confirm FastAPI is running.';
+  }
+  return detail || 'Unable to sign in. Check the request and try again.';
+}
+
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -46,7 +80,7 @@ export default function LoginPage() {
       const profile = await login(identifier, password);
       navigate(getDashboardPathForRole(profile.role), { replace: true });
     } catch (err) {
-      setError(err.response?.data?.detail || 'Login failed. Please verify your credentials.');
+      setError(getLoginErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

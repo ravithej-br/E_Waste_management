@@ -37,6 +37,7 @@ python-multipart==0.0.9      # required for FastAPI file uploads
 slowapi==0.1.9               # rate limiting for FastAPI
 httpx==0.27.0                # async HTTP client (Nominatim calls)
 SQLAlchemy==2.1.9            # ORM for users, vendors, and pickup workflows
+psycopg2-binary>=2.9.9       # PostgreSQL DBAPI driver
 PyJWT==2.15.1                # JWT access tokens
 bcrypt==5.0.0                # password hashing
 

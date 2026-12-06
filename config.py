@@ -104,6 +104,8 @@ _raw_cors            = os.getenv(
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
 )
 CORS_ORIGINS         = [o.strip() for o in _raw_cors.split(",") if o.strip()]
+if ENVIRONMENT == "production" and "*" in CORS_ORIGINS:
+    raise RuntimeError("Production CORS_ORIGINS must list explicit trusted origins.")
 RATE_LIMIT_PER_MIN   = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
 NOMINATIM_USER_AGENT = os.getenv(
     "NOMINATIM_USER_AGENT",
@@ -125,8 +127,15 @@ if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 _env_jwt_secret = os.getenv("JWT_SECRET_KEY")
-if ENVIRONMENT == "production" and not _env_jwt_secret:
-    raise RuntimeError("JWT_SECRET_KEY environment variable must be set in production.")
+if ENVIRONMENT == "production" and (
+    not _env_jwt_secret
+    or len(_env_jwt_secret.strip()) < 32
+    or _env_jwt_secret.strip().lower().startswith("replace-with-")
+    or _env_jwt_secret == "ecoscan-dev-only-secret-key-do-not-use-in-prod-2026"
+):
+    raise RuntimeError(
+        "Production requires a non-placeholder JWT_SECRET_KEY with at least 32 characters."
+    )
 JWT_SECRET_KEY = _env_jwt_secret or "ecoscan-dev-only-secret-key-do-not-use-in-prod-2026"
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24)))

@@ -8,13 +8,13 @@ Uses starlette.testclient.TestClient for synchronous in-memory HTTP testing.
 import sys
 import io
 from pathlib import Path
-import pytest
 from PIL import Image
 from fastapi.testclient import TestClient
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from config import MAX_UPLOAD_SIZE_MB
 from backend.main import app
 
 client = TestClient(app)
@@ -100,8 +100,12 @@ def test_predict_valid_image():
 
     assert "prediction" in data
     assert "calibrated_confidence" in data
-    assert "top_3" in data
-    assert len(data["top_3"]) == 3
+    if data["model_available"]:
+        assert len(data["top_3"]) == 3
+    else:
+        assert data["manual_fallback_only"] is True
+        assert data["requires_manual_selection"] is True
+        assert data["top_3"] == []
     assert "guidance" in data
     assert "nearest_recyclers" in data
     assert "latency_ms" in data
@@ -131,6 +135,20 @@ def test_predict_empty_file():
     response = client.post("/predict", files=files)
     assert response.status_code == 400
     assert "empty" in response.json()["detail"].lower()
+
+
+def test_predict_rejects_oversized_file():
+    files = {
+        "file": (
+            "oversized.jpg",
+            b"x" * (MAX_UPLOAD_SIZE_MB * 1024 * 1024 + 1),
+            "image/jpeg",
+        )
+    }
+
+    response = client.post("/predict", files=files)
+
+    assert response.status_code == 413
 
 
 def test_predict_corrupt_file():

@@ -24,8 +24,9 @@ from sqlalchemy.pool import StaticPool
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from config import MAX_UPLOAD_SIZE_MB
 from backend.db.base import Base, get_db
-from backend.db.models import User, VendorProfile, UserRole, VendorStatus
+from backend.db.models import PickupRequest, User, VendorProfile, UserRole, VendorStatus
 from backend.auth.security import hash_password, create_access_token
 from backend.main import app
 
@@ -102,6 +103,173 @@ def test_citizen_signup_and_login(client_and_session):
         json={"email_or_username": "anita_s", "password": "WrongPassword"},
     )
     assert fail_res.status_code == 401
+
+
+def test_demo_accounts_login_and_profile(client_and_session, monkeypatch):
+    client, session = client_and_session
+    import backend.db.seed as seed_module
+
+    test_engine = session.get_bind()
+    test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    monkeypatch.setattr(seed_module, "engine", test_engine)
+    monkeypatch.setattr(seed_module, "SessionLocal", test_session_local)
+
+    seed_module.seed_database()
+    citizen = session.query(User).filter(User.email == "user@citizendemo.in").one()
+    citizen.password_hash = hash_password("CustomDemoPassword@123")
+    citizen.is_active = False
+    citizen.role = UserRole.ADMIN.value
+    session.commit()
+
+    pickup_count = session.query(PickupRequest).count()
+    seed_module.seed_database()
+    session.expire_all()
+
+    citizen = session.query(User).filter(User.email == "user@citizendemo.in").one()
+    assert citizen.is_active is True
+    assert citizen.role == UserRole.USER.value
+    assert session.query(PickupRequest).count() == pickup_count
+    custom_password_login = client.post(
+        "/api/auth/login",
+        json={
+            "email_or_username": "user@citizendemo.in",
+            "password": "CustomDemoPassword@123",
+        },
+    )
+    assert custom_password_login.status_code == 200
+
+    seed_module.seed_database(reset_demo_passwords=True)
+    accounts = [
+        ("user@citizendemo.in", "UserPassword@123", UserRole.USER.value, None),
+        ("vendor@kspcb-demo.in", "VendorPassword@123", UserRole.VENDOR.value, VendorStatus.APPROVED.value),
+        ("pending@peenya-demo.in", "VendorPassword@123", UserRole.VENDOR.value, VendorStatus.PENDING.value),
+        ("admin@ecoscan.org", "AdminPassword@123", UserRole.ADMIN.value, None),
+    ]
+
+    for email, password, role, vendor_status in accounts:
+        response = client.post(
+            "/api/auth/login",
+            json={"email_or_username": email, "password": password},
+        )
+        assert response.status_code == 200
+        token_data = response.json()
+        assert {
+            "access_token",
+            "token_type",
+            "role",
+            "user_id",
+            "email",
+            "username",
+        } <= token_data.keys()
+        assert token_data["role"] == role
+        assert token_data["email"] == email
+        assert token_data["token_type"] == "bearer"
+
+        profile_response = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {token_data['access_token']}"},
+        )
+        assert profile_response.status_code == 200
+        profile = profile_response.json()
+        assert profile["id"] == token_data["user_id"]
+        assert profile["email"] == email
+        assert profile["role"] == role
+        if vendor_status:
+            assert profile["vendor_profile"]["approval_status"] == vendor_status
+
+    custom_password_login = client.post(
+        "/api/auth/login",
+        json={
+            "email_or_username": "user@citizendemo.in",
+            "password": "CustomDemoPassword@123",
+        },
+    )
+    assert custom_password_login.status_code == 401
+
+
+def test_demo_password_reset_is_development_only(monkeypatch):
+    import backend.db.seed as seed_module
+
+    monkeypatch.setattr(seed_module, "ENVIRONMENT", "production")
+    with pytest.raises(RuntimeError, match="only in development"):
+        seed_module.seed_database(reset_demo_passwords=True)
+
+
+def test_inactive_account_cannot_login(client_and_session):
+    client, session = client_and_session
+    user = User(
+        email="inactive@example.in",
+        username="inactive_user",
+        password_hash=hash_password("InactivePass@123"),
+        full_name="Inactive User",
+        role=UserRole.USER.value,
+        is_active=False,
+    )
+    session.add(user)
+    session.commit()
+
+    response = client.post(
+        "/api/auth/login",
+        json={"email_or_username": user.email, "password": "InactivePass@123"},
+    )
+
+    assert response.status_code == 403
+    assert "inactive" in response.json()["detail"].lower()
+
+
+def test_pickup_photo_rejects_oversized_upload(client_and_session):
+    client, session = client_and_session
+    user = User(
+        email="photo-user@example.in",
+        username="photo_user",
+        password_hash=hash_password("PhotoPass@123"),
+        full_name="Photo User",
+        role=UserRole.USER.value,
+        is_active=True,
+    )
+    session.add(user)
+    session.commit()
+    token = create_access_token(
+        data={"sub": str(user.id), "username": user.username, "role": user.role}
+    )
+    oversized_file = {
+        "file": (
+            "oversized.jpg",
+            b"x" * (MAX_UPLOAD_SIZE_MB * 1024 * 1024 + 1),
+            "image/jpeg",
+        )
+    }
+
+    response = client.post(
+        "/api/pickups/upload-photo",
+        headers={"Authorization": f"Bearer {token}"},
+        files=oversized_file,
+    )
+
+    assert response.status_code == 413
+
+
+def test_recycler_location_requires_coordinate_pairs_and_preserves_zero(client_and_session):
+    client, _ = client_and_session
+
+    assert client.get("/api/organizations/nearby?lat=12.9").status_code == 422
+    assert client.get("/recyclers?user_lat=12.9").status_code == 422
+
+    organizations = client.get("/api/organizations/nearby?lat=0&lon=0")
+    assert organizations.status_code == 200
+    assert organizations.json()["reference_coordinates"] == {
+        "lat": 0.0,
+        "lon": 0.0,
+        "is_default": False,
+    }
+
+    recyclers = client.get("/recyclers?user_lat=0&user_lon=0")
+    assert recyclers.status_code == 200
+    assert recyclers.json()["user_coordinates"] == {
+        "lat": 0.0,
+        "lon": 0.0,
+        "is_default": False,
+    }
 
 
 def test_vendor_signup_and_pending_status(client_and_session):

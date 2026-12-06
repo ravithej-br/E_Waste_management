@@ -101,10 +101,11 @@ async def upload_pickup_photo(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=f"Unsupported MIME type '{content_type}'.",
         )
-    data = await file.read()
+    max_bytes = MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    data = await file.read(max_bytes + 1)
     if not data:
         raise HTTPException(status_code=400, detail="Uploaded photo is empty.")
-    if len(data) > MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+    if len(data) > max_bytes:
         raise HTTPException(status_code=413, detail=f"Photo exceeds {MAX_UPLOAD_SIZE_MB} MB limit.")
     try:
         stored_name = save_pickup_upload(data)

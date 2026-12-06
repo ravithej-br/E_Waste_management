@@ -8,6 +8,7 @@ Idempotent database seeding script populating:
   4. Sample WasteItem AI scans and PickupRequests across lifecycle states & months
 """
 
+import argparse
 import sys
 import uuid
 import json
@@ -29,12 +30,12 @@ from backend.db.models import (
     WasteItem,
     PickupRequest,
     RequestEvent,
-    Notification,
     UserRole,
     VendorStatus,
     PickupStatus,
 )
 from backend.auth.security import hash_password
+from config import ENVIRONMENT
 from src.guidance.engine import load_knowledge_base
 from src.utils.class_loader import get_class_names
 
@@ -87,8 +88,47 @@ def seed_waste_categories(db) -> int:
     return created
 
 
-def seed_database():
+def _upsert_demo_user(db, email, username, password, role, reset_demo_passwords=False, **defaults):
+    """Create a demo account or repair its role/active state without changing its password."""
+    user = db.query(User).filter(User.email == email).first()
+    if user is None:
+        user = User(
+            email=email,
+            username=username,
+            password_hash=hash_password(password),
+            role=role,
+            is_active=True,
+            **defaults,
+        )
+        db.add(user)
+        db.flush()
+        return user
+
+    username_owner = (
+        db.query(User)
+        .filter(User.username == username, User.id != user.id)
+        .first()
+    )
+    if not username_owner:
+        user.username = username
+    user.role = role
+    user.is_active = True
+    if reset_demo_passwords:
+        user.password_hash = hash_password(password)
+
+    for field, value in defaults.items():
+        if getattr(user, field, None) is None and value is not None:
+            setattr(user, field, value)
+
+    db.flush()
+    return user
+
+
+def seed_database(reset_demo_passwords=False):
     """Initializes schema/columns and seeds realistic, clearly labelled demo records."""
+    if reset_demo_passwords and ENVIRONMENT != "development":
+        raise RuntimeError("Demo password reset is available only in development.")
+
     print("--- Starting Database Initialization & Seeding ---")
     init_database(engine)
     db = SessionLocal()
@@ -102,47 +142,41 @@ def seed_database():
         # ─────────────────────────────────────────────────────────────
         # 1. ADMIN USER
         # ─────────────────────────────────────────────────────────────
-        admin = db.query(User).filter(User.email == "admin@ecoscan.org").first()
-        if not admin:
-            admin = User(
-                email="admin@ecoscan.org",
-                username="admin",
-                password_hash=hash_password("AdminPassword@123"),
-                full_name="EcoScan System Administrator",
-                phone="+91 80 2234 5678",
-                role=UserRole.ADMIN.value,
-                city="Bengaluru",
-                pin_code="560001",
-                latitude=12.9716,
-                longitude=77.5946,
-                is_active=True,
-                created_at=now - timedelta(days=90),
-            )
-            db.add(admin)
-            db.flush()
+        admin = _upsert_demo_user(
+            db,
+            email="admin@ecoscan.org",
+            username="admin",
+            password="AdminPassword@123",
+            role=UserRole.ADMIN.value,
+            reset_demo_passwords=reset_demo_passwords,
+            full_name="EcoScan System Administrator",
+            phone="+91 80 2234 5678",
+            city="Bengaluru",
+            pin_code="560001",
+            latitude=12.9716,
+            longitude=77.5946,
+            created_at=now - timedelta(days=90),
+        )
 
         # ─────────────────────────────────────────────────────────────
         # 2. CITIZEN DEMO USER
         # ─────────────────────────────────────────────────────────────
-        citizen_user = db.query(User).filter(User.email == "user@citizendemo.in").first()
-        if not citizen_user:
-            citizen_user = User(
-                email="user@citizendemo.in",
-                username="citizen_priya",
-                password_hash=hash_password("UserPassword@123"),
-                full_name="Priya Swaminathan (Demo Citizen)",
-                phone="+91 98765 43210",
-                role=UserRole.USER.value,
-                address="Flat 402, Green Glen Apartments, Koramangala 4th Block",
-                city="Bengaluru",
-                pin_code="560034",
-                latitude=12.9352,
-                longitude=77.6245,
-                is_active=True,
-                created_at=now - timedelta(days=60),
-            )
-            db.add(citizen_user)
-            db.flush()
+        citizen_user = _upsert_demo_user(
+            db,
+            email="user@citizendemo.in",
+            username="citizen_priya",
+            password="UserPassword@123",
+            role=UserRole.USER.value,
+            reset_demo_passwords=reset_demo_passwords,
+            full_name="Priya Swaminathan (Demo Citizen)",
+            phone="+91 98765 43210",
+            address="Flat 402, Green Glen Apartments, Koramangala 4th Block",
+            city="Bengaluru",
+            pin_code="560034",
+            latitude=12.9352,
+            longitude=77.6245,
+            created_at=now - timedelta(days=60),
+        )
 
         # ─────────────────────────────────────────────────────────────
         # 3. DEMO ORGANIZATIONS (VERIFIED & PENDING SAMPLES)
@@ -249,25 +283,22 @@ def seed_database():
         primary_org_user = None
         secondary_org_user = None
         for org_data in sample_orgs:
-            u = db.query(User).filter(User.email == org_data["email"]).first()
-            if not u:
-                u = User(
-                    email=org_data["email"],
-                    username=org_data["username"],
-                    password_hash=hash_password("VendorPassword@123"),
-                    full_name=org_data["full_name"],
-                    phone=org_data["phone"],
-                    role=UserRole.VENDOR.value,
-                    address=org_data["address"],
-                    city="Bengaluru",
-                    pin_code=org_data["service_area_pin"],
-                    latitude=org_data["latitude"],
-                    longitude=org_data["longitude"],
-                    is_active=True,
-                    created_at=now - timedelta(days=org_data["days_ago"]),
-                )
-                db.add(u)
-                db.flush()
+            u = _upsert_demo_user(
+                db,
+                email=org_data["email"],
+                username=org_data["username"],
+                password="VendorPassword@123",
+                role=UserRole.VENDOR.value,
+                reset_demo_passwords=reset_demo_passwords,
+                full_name=org_data["full_name"],
+                phone=org_data["phone"],
+                address=org_data["address"],
+                city="Bengaluru",
+                pin_code=org_data["service_area_pin"],
+                latitude=org_data["latitude"],
+                longitude=org_data["longitude"],
+                created_at=now - timedelta(days=org_data["days_ago"]),
+            )
 
             vp = db.query(VendorProfile).filter(VendorProfile.user_id == u.id).first()
             if not vp:
@@ -308,6 +339,21 @@ def seed_database():
                 if not vp.description:
                     vp.description = org_data["description"]
                 vp.is_demo_sample = True
+                vp.approval_status = org_data["approval_status"]
+                vp.approved_by_id = (
+                    admin.id
+                    if org_data["approval_status"] == VendorStatus.APPROVED.value
+                    else None
+                )
+                if org_data["approval_status"] == VendorStatus.APPROVED.value:
+                    if not vp.approved_at:
+                        vp.approved_at = now - timedelta(
+                            days=max(org_data["days_ago"] - 1, 0)
+                        )
+                else:
+                    vp.approved_at = None
+                if not vp.accepted_categories:
+                    vp.accepted_categories = org_data["accepted_categories"]
 
             if org_data["email"] == "vendor@kspcb-demo.in":
                 primary_org_user = u
@@ -362,8 +408,12 @@ def seed_database():
         # ─────────────────────────────────────────────────────────────
         # 5. SAMPLE PICKUP REQUESTS (FOR END-TO-END WORKFLOW & CHARTS)
         # ─────────────────────────────────────────────────────────────
-        existing_pickups = db.query(PickupRequest).count()
-        if existing_pickups < 4:
+        has_demo_pickups = (
+            db.query(PickupRequest)
+            .filter(PickupRequest.tracking_id.like("ECO-DEMO-%"))
+            .first()
+        )
+        if not has_demo_pickups:
             # Create historical completed pickups + active pickup for analytics & workflow
             historical_specs = [
                 {
@@ -491,11 +541,9 @@ def seed_database():
 
         db.commit()
         print("✅ Database successfully initialized and seeded!")
-        print("   Demo Credentials:")
-        print("   • Admin:                admin@ecoscan.org / AdminPassword@123")
-        print("   • Verified Org:         vendor@kspcb-demo.in / VendorPassword@123")
-        print("   • Pending Org:          pending@peenya-demo.in / VendorPassword@123")
-        print("   • Citizen User:         user@citizendemo.in / UserPassword@123")
+        print("   Demo accounts are ready; local credentials are documented in README.md.")
+        if reset_demo_passwords:
+            print("   Demo passwords were reset as explicitly requested.")
 
     except Exception as e:
         db.rollback()
@@ -506,4 +554,11 @@ def seed_database():
 
 
 if __name__ == "__main__":
-    seed_database()
+    parser = argparse.ArgumentParser(description="Initialize the EcoScan development database.")
+    parser.add_argument(
+        "--reset-demo-passwords",
+        action="store_true",
+        help="Reset demo account passwords (development environment only).",
+    )
+    args = parser.parse_args()
+    seed_database(reset_demo_passwords=args.reset_demo_passwords)

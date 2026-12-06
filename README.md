@@ -56,6 +56,12 @@ ordered seven model labels are defined in [classes.json](./classes.json).
 Run `python -m backend.db.seed` to create the demo accounts and demonstration
 records in the configured local database.
 
+Seeding is idempotent and preserves existing passwords. To explicitly repair
+the four documented demo passwords in a development database, run
+`python -m backend.db.seed --reset-demo-passwords`. This option refuses to run
+when `ENVIRONMENT=production`; it does not delete or recreate accounts, pickup
+history, or other project data.
+
 | Role | Email | Password |
 |---|---|---|
 | Citizen | `user@citizendemo.in` | `UserPassword@123` |

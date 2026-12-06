@@ -29,12 +29,8 @@ from backend.db.base import Base, get_db
 from backend.db.models import (
     User,
     VendorProfile,
-    PickupRequest,
-    RequestEvent,
-    Notification,
     UserRole,
     VendorStatus,
-    PickupStatus,
 )
 from backend.auth.security import hash_password, create_access_token
 from backend.main import app
