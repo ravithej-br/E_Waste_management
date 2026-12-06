@@ -103,3 +103,17 @@ NOMINATIM_CACHE_TTL  = 3600  # seconds (1 hour)
 # ─────────────────────────────────────────────
 LOG_LEVEL = "INFO"
 METRICS_LOG_DIR = PROJECT_ROOT / "logs"
+
+# Database & Auth Settings
+DEFAULT_SQLITE_PATH = DATA_DIR / "ecoscan.db"
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DEFAULT_SQLITE_PATH}")
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "ecoscan-insecure-dev-secret-key-change-in-prod-2026")
+JWT_ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 hours
+
+# Temporary Pickup Photo Consent Staging (only used when user explicitly opts in)
+TEMP_PHOTO_DIR = DATA_DIR / "temp_pickup_photos"
+TEMP_PHOTO_MAX_AGE_HOURS = 24

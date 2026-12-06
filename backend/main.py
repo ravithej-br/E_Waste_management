@@ -13,6 +13,7 @@ Endpoints:
 
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -37,6 +38,12 @@ from config import (
 from src.utils.class_loader import get_class_names
 from backend.inference import get_inference_engine
 from backend.geo_service import get_nearest_centers, load_recyclers_db
+from backend.auth.router import auth_router
+from backend.pickups.router import pickups_router
+from backend.logging_config import setup_structured_logging
+from backend.photo_store import stage_consented_photo
+
+api_logger = setup_structured_logging()
 
 # ─────────────────────────────────────────────
 # RATE LIMITING & APP INITIALIZATION
@@ -66,18 +73,37 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ─────────────────────────────────────────────
+# ROUTERS
+# ─────────────────────────────────────────────
+app.include_router(auth_router)
+app.include_router(pickups_router)
+
 START_TIME = time.time()
 
 
 # ─────────────────────────────────────────────
-# REQUEST TIMING MIDDLEWARE
+# REQUEST TIMING & STRUCTURED LOGGING MIDDLEWARE
 # ─────────────────────────────────────────────
 @app.middleware("http")
 async def add_process_time_header(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    request.state.request_id = request_id
     start = time.perf_counter()
     response = await call_next(request)
-    duration = time.perf_counter() - start
-    response.headers["X-Process-Time-Ms"] = f"{duration * 1000:.2f}"
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+    response.headers["X-Process-Time-Ms"] = f"{duration_ms:.2f}"
+    response.headers["X-Request-ID"] = request_id
+    api_logger.info(
+        "http_request",
+        extra={
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": duration_ms,
+        },
+    )
     return response
 
 
@@ -115,6 +141,8 @@ async def health_check():
         "model_loaded": engine.model_path.name,
         "classes_count": len(engine.class_names),
         "execution_provider": "CPUExecutionProvider",
+        "rate_limit_per_min": RATE_LIMIT_PER_MIN,
+        "privacy_mode": "in_memory_default_with_opt_in_pickup_consent",
     }
 
 
@@ -185,6 +213,16 @@ async def predict(
     ),
     user_lat: Optional[float] = Query(None, description="User GPS latitude for recycler ranking"),
     user_lon: Optional[float] = Query(None, description="User GPS longitude for recycler ranking"),
+    center_crop_fraction: float = Query(
+        1.0,
+        ge=0.3,
+        le=1.0,
+        description="Optional center-crop fraction (e.g. 0.65 for wide phone photos)"
+    ),
+    photo_consent: bool = Query(
+        False,
+        description="Explicit opt-in consent to stage a metadata-stripped photo for pickup verification"
+    ),
 ):
     """
     Classify uploaded e-waste image.
@@ -224,7 +262,29 @@ async def predict(
             threshold=threshold,
             user_lat=user_lat,
             user_lon=user_lon,
+            center_crop_fraction=center_crop_fraction,
         )
+
+        # 4. Optional opt-in photo staging (only when user explicitly consents)
+        staged_filename = None
+        if photo_consent:
+            staged_filename = stage_consented_photo(image_bytes)
+
+        result["photo_consent"] = bool(photo_consent)
+        result["photo_filename"] = staged_filename
+
+        api_logger.info(
+            "predict_completed",
+            extra={
+                "request_id": getattr(request.state, "request_id", "unknown"),
+                "prediction": result["display_label"],
+                "confidence": result["calibrated_confidence"],
+                "is_confident": result["is_confident"],
+                "photo_consent": bool(photo_consent),
+                "inference_ms": result["latency_ms"]["inference"],
+            },
+        )
+
         return JSONResponse(status_code=status.HTTP_200_OK, content=result)
     except ValueError as ve:
         raise HTTPException(

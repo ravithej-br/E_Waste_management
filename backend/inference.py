@@ -222,12 +222,16 @@ class EwasteInferenceEngine:
         inference_ms = round((t2 - t1) * 1000, 2)
         total_ms = round((t3 - t0) * 1000, 2)
 
+        is_confident = bool(top_conf >= threshold)
+
         return {
             "prediction": top_label,
+            "display_label": top_label if is_confident else "uncertain",
+            "requires_manual_selection": not is_confident,
             "class_index": top_idx,
             "calibrated_confidence": round(top_conf, 4),
             "threshold": round(float(threshold), 4),
-            "is_confident": bool(top_conf >= threshold),
+            "is_confident": is_confident,
             "top_3": top_3,
             "guidance": guidance,
             "nearest_recyclers": nearest_centers,
