@@ -29,7 +29,6 @@ from backend.db.models import (
     WasteItem,
     PickupRequest,
     RequestEvent,
-    Notification,
     UserRole,
     VendorStatus,
     PickupStatus,

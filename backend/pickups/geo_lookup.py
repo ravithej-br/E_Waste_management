@@ -6,7 +6,7 @@ for Bengaluru PIN codes and major industrial/residential localities.
 """
 
 import math
-from typing import Optional, Tuple
+from typing import Tuple
 
 # Curated reference table for Bengaluru postal codes with centroid GPS coordinates
 BENGALURU_PIN_CENTROIDS = {

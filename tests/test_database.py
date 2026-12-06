@@ -8,9 +8,6 @@ Lifecycle States, and Privacy Masking Rules.
 import sys
 import uuid
 from pathlib import Path
-import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -19,6 +16,7 @@ from backend.db.base import Base
 from backend.db.models import (
     User,
     VendorProfile,
+    WasteCategory,
     PickupRequest,
     RequestEvent,
     Notification,
@@ -29,28 +27,16 @@ from backend.db.models import (
 from backend.db.seed import hash_password
 
 
-@pytest.fixture(scope="function")
-def db_session():
-    """In-memory SQLite session fixture for isolated database testing."""
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
-    Base.metadata.create_all(bind=engine)
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    session = TestingSessionLocal()
-    try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-
-
 def test_table_creation(db_session):
-    """Verify all 5 tables are registered in metadata and created."""
+    """Verify all application tables exist in the initialized test database."""
     tables = Base.metadata.tables.keys()
     assert "users" in tables
     assert "vendor_profiles" in tables
     assert "pickup_requests" in tables
     assert "request_events" in tables
     assert "notifications" in tables
+    assert "waste_categories" in tables
+    assert db_session.query(WasteCategory).count() == 7
 
 
 def test_user_creation_and_roles(db_session):
