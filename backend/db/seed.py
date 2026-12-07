@@ -13,6 +13,7 @@ import uuid
 import json
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from sqlalchemy import or_
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -29,11 +30,13 @@ from backend.db.models import (
     WasteItem,
     PickupRequest,
     RequestEvent,
+    Notification,
     UserRole,
     VendorStatus,
     PickupStatus,
 )
 from backend.auth.security import hash_password
+from backend.photo_store import delete_staged_photo
 from src.guidance.engine import load_knowledge_base
 from src.utils.class_loader import get_class_names
 
@@ -86,7 +89,135 @@ def seed_waste_categories(db) -> int:
     return created
 
 
-def seed_database():
+DEMO_ADMIN_EMAIL = "admin@ecoscan.org"
+DEMO_ADMIN_USERNAME = "admin"
+
+
+def cleanup_demo_data(db) -> dict:
+    """Remove demo records while preserving every administrator account.
+
+    Cleanup is dependency-ordered and never changes user credentials, roles,
+    active status, or profile data for administrator accounts.
+    """
+    all_users = db.query(User).filter(User.role != UserRole.ADMIN.value).all()
+
+    demo_users = []
+    for user in all_users:
+        email = (user.email or "").lower()
+        username = (user.username or "").lower()
+        full_name = (user.full_name or "").lower()
+        if (
+            email == "user@citizendemo.in"
+            or "demo" in email
+            or "demo" in username
+            or "citizen" in username
+            or "(demo" in full_name
+        ):
+            demo_users.append(user)
+
+    demo_profiles = db.query(VendorProfile).filter(VendorProfile.is_demo_sample.is_(True)).all()
+    # Also recognize demo organizations created before is_demo_sample was introduced.
+    for profile in db.query(VendorProfile).all():
+        markers = (
+            (profile.company_name or "").lower(),
+            (profile.auth_number or "").lower(),
+            (profile.contact_email or "").lower(),
+        )
+        if any("demo" in marker for marker in markers) and profile not in demo_profiles:
+            demo_profiles.append(profile)
+
+    demo_profile_ids = {profile.id for profile in demo_profiles if profile.id is not None}
+    demo_profile_user_ids = {profile.user_id for profile in demo_profiles}
+    demo_user_ids = {user.id for user in demo_users if user.id is not None}
+    demo_user_ids.update(demo_profile_user_ids)
+
+    demo_scans = db.query(WasteItem).filter(
+        (WasteItem.user_id.in_(demo_user_ids) if demo_user_ids else False)
+        | WasteItem.notes.ilike("%demo%")
+    ).all()
+    demo_scan_ids = {scan.id for scan in demo_scans if scan.id is not None}
+
+    demo_pickups = []
+    for pickup in db.query(PickupRequest).all():
+        if (
+            (pickup.tracking_id or "").upper().startswith("ECO-DEMO-")
+            or (pickup.additional_instructions or "").lower().startswith("demo")
+            or pickup.user_id in demo_user_ids
+            or (pickup.vendor_id is not None and pickup.vendor_id in demo_user_ids)
+            or (pickup.preferred_organization_id is not None and pickup.preferred_organization_id in demo_profile_ids)
+            or (pickup.waste_item_id is not None and pickup.waste_item_id in demo_scan_ids)
+        ):
+            demo_pickups.append(pickup)
+
+    pickup_ids = {pickup.id for pickup in demo_pickups if pickup.id is not None}
+    deleted_photos = 0
+    for pickup in demo_pickups:
+        if pickup.photo_filename:
+            deleted_photos += 1 if delete_staged_photo(pickup.photo_filename) else 0
+
+    events_deleted = 0
+    if pickup_ids:
+        events_deleted = db.query(RequestEvent).filter(RequestEvent.request_id.in_(pickup_ids)).delete(
+            synchronize_session=False
+        )
+    if demo_user_ids:
+        events_deleted += db.query(RequestEvent).filter(
+            RequestEvent.actor_id.in_(demo_user_ids)
+        ).delete(synchronize_session=False)
+
+    pickups_deleted = 0
+    if pickup_ids:
+        pickups_deleted = db.query(PickupRequest).filter(PickupRequest.id.in_(pickup_ids)).delete(
+            synchronize_session=False
+        )
+
+    scans_deleted = 0
+    if demo_scan_ids:
+        scans_deleted = db.query(WasteItem).filter(WasteItem.id.in_(demo_scan_ids)).delete(
+            synchronize_session=False
+        )
+
+    notification_query = db.query(Notification)
+    notification_filters = []
+    if demo_user_ids:
+        notification_filters.append(Notification.user_id.in_(demo_user_ids))
+    notification_filters.append(Notification.title.ilike("%demo%"))
+    notification_filters.append(Notification.message.ilike("%demo%"))
+    notifications_deleted = notification_query.filter(or_(*notification_filters)).delete(
+        synchronize_session=False
+    )
+
+    profiles_deleted = 0
+    if demo_profile_ids:
+        profiles_deleted = db.query(VendorProfile).filter(VendorProfile.id.in_(demo_profile_ids)).delete(
+            synchronize_session=False
+        )
+
+    users_deleted = 0
+    if demo_user_ids:
+        users_deleted = db.query(User).filter(
+            User.id.in_(demo_user_ids),
+            User.role != UserRole.ADMIN.value,
+        ).delete(synchronize_session=False)
+
+    db.commit()
+    db.expire_all()
+
+    # Verify-and-report invariant: no cleanup operation is permitted to touch admins.
+    preserved_admin_count = db.query(User).filter(User.role == UserRole.ADMIN.value).count()
+    return {
+        "users_deleted": users_deleted,
+        "organizations_deleted": profiles_deleted,
+        "scans_deleted": scans_deleted,
+        "pickups_deleted": pickups_deleted,
+        "events_deleted": events_deleted,
+        "notifications_deleted": notifications_deleted,
+        "photos_deleted": deleted_photos,
+        "administrators_preserved": preserved_admin_count,
+    }
+
+
+def seed_demo_database():
     """Initializes schema/columns and seeds realistic, clearly labelled demo records."""
     print("--- Starting Database Initialization & Seeding ---")
     init_database(engine)
@@ -489,16 +620,36 @@ def seed_database():
                 ])
 
         db.commit()
-        print("✅ Database successfully initialized and seeded!")
-        print("   Demo Credentials:")
-        print("   • Admin:                admin@ecoscan.org / AdminPassword@123")
-        print("   • Verified Org:         vendor@kspcb-demo.in / VendorPassword@123")
-        print("   • Pending Org:          pending@peenya-demo.in / VendorPassword@123")
-        print("   • Citizen User:         user@citizendemo.in / UserPassword@123")
+        cleanup_summary = cleanup_demo_data(db)
+        print("✅ Database initialized; demo records cleaned safely.")
+        print(f"   Demo cleanup summary: {cleanup_summary}")
 
     except Exception as e:
         db.rollback()
         print(f"❌ Error seeding database: {e}")
+        raise
+    finally:
+        db.close()
+
+
+def seed_database():
+    """Initialize the schema/catalog and remove all demo records.
+
+    This is the supported database maintenance entry point for the current
+    development phase. It deliberately does not create demo accounts or data.
+    """
+    init_database(engine)
+    db = SessionLocal()
+    try:
+        cat_count = seed_waste_categories(db)
+        db.commit()
+        cleanup_summary = cleanup_demo_data(db)
+        print("✅ Database initialized without demo accounts or demo records.")
+        print(f"   Waste categories seeded: {cat_count}")
+        print(f"   Cleanup summary: {cleanup_summary}")
+    except Exception as exc:
+        db.rollback()
+        print(f"❌ Error cleaning demo database data: {exc}")
         raise
     finally:
         db.close()

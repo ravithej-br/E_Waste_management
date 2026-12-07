@@ -19,8 +19,18 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.db.models import User, VendorProfile, UserRole, VendorStatus
+from backend.db.models import (
+    User,
+    VendorProfile,
+    WasteItem,
+    PickupRequest,
+    RequestEvent,
+    Notification,
+    UserRole,
+    VendorStatus,
+)
 from backend.auth.security import hash_password, create_access_token
+from backend.db.seed import cleanup_demo_data
 
 
 def test_citizen_signup_and_login(client_and_session):
@@ -263,3 +273,120 @@ def test_rbac_admin_access_granted(client_and_session):
     res = client.get("/api/auth/test/admin-only", headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 200
     assert "Chief Environmental Officer" in res.json()["message"]
+
+
+def test_demo_cleanup_preserves_admin_authentication_and_permissions(client_and_session):
+    client, session = client_and_session
+
+    admin = User(
+        email="admin@ecoscan.org",
+        username="admin",
+        password_hash=hash_password("AdminPassword@123"),
+        full_name="EcoScan System Administrator",
+        role=UserRole.ADMIN.value,
+        is_active=True,
+    )
+    citizen = User(
+        email="user@citizendemo.in",
+        username="citizen_priya",
+        password_hash=hash_password("UserPassword@123"),
+        full_name="Priya (Demo Citizen)",
+        role=UserRole.USER.value,
+        is_active=True,
+    )
+    organization = User(
+        email="vendor@kspcb-demo.in",
+        username="demo_vendor_approved",
+        password_hash=hash_password("VendorPassword@123"),
+        full_name="Demo Organization",
+        role=UserRole.VENDOR.value,
+        is_active=True,
+    )
+    session.add_all([admin, citizen, organization])
+    session.flush()
+
+    profile = VendorProfile(
+        user_id=organization.id,
+        company_name="[DEMO SAMPLE] Bengaluru Green Recovery",
+        auth_number="KSPCB/DEMO/2026/01",
+        issuing_authority="KSPCB",
+        service_area_pin="560058",
+        service_radius_km=25.0,
+        approval_status=VendorStatus.APPROVED.value,
+        is_demo_sample=True,
+    )
+    profile.accepted_categories = ["battery"]
+    scan = WasteItem(
+        scan_uuid="demo-cleanup-scan",
+        user_id=citizen.id,
+        predicted_category="battery",
+        final_category="battery",
+        confidence=0.95,
+        threshold_used=0.65,
+        is_confident=True,
+        top_3_json="[]",
+        notes="Demo scan",
+    )
+    session.add_all([profile, scan])
+    session.flush()
+
+    pickup = PickupRequest(
+        tracking_id="ECO-DEMO-CLEANUP",
+        user_id=citizen.id,
+        vendor_id=organization.id,
+        preferred_organization_id=profile.id,
+        waste_item_id=scan.id,
+        item_category="battery",
+        estimated_quantity="1 demo battery",
+        hazard_level="HIGH",
+        status="completed",
+        locality="Demo Locality",
+        pin_code="560058",
+        address_line="Demo Address",
+        contact_phone="+91 99999 99999",
+        additional_instructions="Demo historical collection record.",
+    )
+    session.add(pickup)
+    session.flush()
+    session.add_all([
+        RequestEvent(
+            request_id=pickup.id,
+            actor_id=citizen.id,
+            previous_status=None,
+            new_status="requested",
+            notes="Demo pickup event",
+        ),
+        Notification(
+            user_id=organization.id,
+            title="Demo notification",
+            message="A demo organization notification",
+        ),
+    ])
+    session.commit()
+
+    summary = cleanup_demo_data(session)
+
+    assert summary["users_deleted"] == 2
+    assert summary["organizations_deleted"] == 1
+    assert summary["scans_deleted"] == 1
+    assert summary["pickups_deleted"] == 1
+    assert summary["administrators_preserved"] == 1
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email_or_username": "admin@ecoscan.org", "password": "AdminPassword@123"},
+    )
+    assert login.status_code == 200
+    assert login.json()["role"] == "admin"
+
+    token = login.json()["access_token"]
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == "admin@ecoscan.org"
+    assert me.json()["role"] == "admin"
+
+    admin_test = client.get(
+        "/api/auth/test/admin-only",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert admin_test.status_code == 200
