@@ -69,6 +69,10 @@ export default function OrganizationRequestDetailPage() {
     }
   };
 
+  const confirmAction = (message, action) => {
+    if (window.confirm(message)) runAction(action);
+  };
+
   if (loading) return <LoadingSpinner message="Loading request details..." />;
   if (error && !pickup) return <ErrorAlert message={error} onRetry={load} />;
   if (!pickup) return null;
@@ -157,7 +161,7 @@ export default function OrganizationRequestDetailPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => runAction(() => pickupsAPI.accept(id))}
+                  onClick={() => confirmAction('Accept this pickup request?', () => pickupsAPI.accept(id))}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                 >
                   <Check className="w-4 h-4" /> Accept Request
@@ -165,7 +169,7 @@ export default function OrganizationRequestDetailPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => runAction(() => pickupsAPI.reject(id, { rejection_reason: notes || 'Declined by organization' }))}
+                  onClick={() => confirmAction('Reject this pickup request?', () => pickupsAPI.reject(id, { rejection_reason: notes || 'Declined by organization' }))}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold"
                 >
                   <X className="w-4 h-4" /> Reject Request
@@ -186,7 +190,7 @@ export default function OrganizationRequestDetailPage() {
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      runAction(() =>
+                      confirmAction('Schedule this collection for the selected time?', () =>
                         pickupsAPI.schedule(id, {
                           scheduled_date: new Date(schedDateTime).toISOString(),
                           notes: notes || 'Collection vehicle scheduled',
@@ -203,9 +207,10 @@ export default function OrganizationRequestDetailPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() =>
-                    runAction(() => pickupsAPI.markPickedUp(id, { notes: notes || 'Waste collected from citizen doorstep' }))
-                  }
+                  onClick={() => confirmAction(
+                    'Confirm that the waste has been collected?',
+                    () => pickupsAPI.markPickedUp(id, { notes: notes || 'Waste collected from citizen doorstep' })
+                  )}
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
                 >
                   <Truck className="w-4 h-4" /> Mark as Picked Up
@@ -217,9 +222,10 @@ export default function OrganizationRequestDetailPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  runAction(() => pickupsAPI.complete(id, { notes: notes || 'Processed and recycled safely' }))
-                }
+                onClick={() => confirmAction(
+                  'Confirm that this waste has been recycled and the collection is complete?',
+                  () => pickupsAPI.complete(id, { notes: notes || 'Processed and recycled safely' })
+                )}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
               >
                 <Recycle className="w-4 h-4" /> Mark as Recycled (Completed)

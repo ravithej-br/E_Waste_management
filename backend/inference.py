@@ -33,8 +33,14 @@ from config import (
 from src.utils.class_loader import get_class_names
 from src.guidance.engine import apply_temperature_scaling, get_guidance
 from backend.geo_service import get_nearest_centers
+from backend.image_validation import validate_image_bytes as _validate_image_bytes
 
 logger = logging.getLogger("inference")
+
+
+def validate_image_bytes(image_bytes: bytes) -> None:
+    """Validate supported image format, dimensions, and integrity."""
+    _validate_image_bytes(image_bytes)
 
 
 class EwasteInferenceEngine:
@@ -92,13 +98,8 @@ class EwasteInferenceEngine:
                                    center-crop before resize.  1.0 = full frame.
                                    Typical use: 0.65 for real-world wide-table photos.
         """
-        try:
-            pil_img = Image.open(io.BytesIO(image_bytes))
-            pil_img.verify()  # verify integrity
-            # Reopen after verify because verify can corrupt file pointer
-            pil_img = Image.open(io.BytesIO(image_bytes))
-        except Exception as e:
-            raise ValueError(f"Corrupt or unreadable image file: {str(e)}")
+        validate_image_bytes(image_bytes)
+        pil_img = Image.open(io.BytesIO(image_bytes))
 
         orig_w, orig_h = pil_img.size
         orig_format = pil_img.format or "UNKNOWN"

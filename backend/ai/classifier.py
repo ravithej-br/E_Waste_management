@@ -10,11 +10,8 @@ Provides:
 """
 
 from abc import ABC, abstractmethod
-import io
 import logging
 from typing import Optional
-
-from PIL import Image
 
 from config import DEFAULT_CONFIDENCE_THRESHOLD
 from src.utils.class_loader import get_class_names
@@ -79,12 +76,9 @@ class EfficientNetONNXClassifier(BaseEwasteClassifier):
         center_crop_fraction: float = 1.0,
     ) -> dict:
         if not self.is_available():
-            try:
-                with Image.open(io.BytesIO(image_bytes)) as image:
-                    image.verify()
-            except Exception as exc:
-                raise ValueError("Uploaded file is not a valid image.") from exc
+            from backend.inference import validate_image_bytes
 
+            validate_image_bytes(image_bytes)
             # Honest manual-category fallback when weights are missing (never fabricated AI scores)
             classes = get_class_names()
             fallback_guidance = get_guidance("other", confidence=0.0, threshold=threshold)

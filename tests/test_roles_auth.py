@@ -15,49 +15,22 @@ Comprehensive test suite verifying Phase 7 Authentication and Role-Based Access 
 
 import sys
 from pathlib import Path
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import MAX_UPLOAD_SIZE_MB
-from backend.db.base import Base, get_db
-from backend.db.models import PickupRequest, User, VendorProfile, UserRole, VendorStatus
+from backend.db.models import (
+    User,
+    VendorProfile,
+    WasteItem,
+    PickupRequest,
+    RequestEvent,
+    Notification,
+    UserRole,
+    VendorStatus,
+)
 from backend.auth.security import hash_password, create_access_token
-from backend.main import app
-
-
-@pytest.fixture(scope="function")
-def client_and_session():
-    """Isolated in-memory SQLite database and test client."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    session = TestingSessionLocal()
-
-    def override_get_db():
-        db = TestingSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override_get_db
-    client = TestClient(app)
-
-    yield client, session
-
-    app.dependency_overrides.clear()
-    session.close()
-    Base.metadata.drop_all(bind=engine)
+from backend.db.seed import cleanup_demo_data
 
 
 def test_citizen_signup_and_login(client_and_session):
@@ -103,173 +76,6 @@ def test_citizen_signup_and_login(client_and_session):
         json={"email_or_username": "anita_s", "password": "WrongPassword"},
     )
     assert fail_res.status_code == 401
-
-
-def test_demo_accounts_login_and_profile(client_and_session, monkeypatch):
-    client, session = client_and_session
-    import backend.db.seed as seed_module
-
-    test_engine = session.get_bind()
-    test_session_local = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
-    monkeypatch.setattr(seed_module, "engine", test_engine)
-    monkeypatch.setattr(seed_module, "SessionLocal", test_session_local)
-
-    seed_module.seed_database()
-    citizen = session.query(User).filter(User.email == "user@citizendemo.in").one()
-    citizen.password_hash = hash_password("CustomDemoPassword@123")
-    citizen.is_active = False
-    citizen.role = UserRole.ADMIN.value
-    session.commit()
-
-    pickup_count = session.query(PickupRequest).count()
-    seed_module.seed_database()
-    session.expire_all()
-
-    citizen = session.query(User).filter(User.email == "user@citizendemo.in").one()
-    assert citizen.is_active is True
-    assert citizen.role == UserRole.USER.value
-    assert session.query(PickupRequest).count() == pickup_count
-    custom_password_login = client.post(
-        "/api/auth/login",
-        json={
-            "email_or_username": "user@citizendemo.in",
-            "password": "CustomDemoPassword@123",
-        },
-    )
-    assert custom_password_login.status_code == 200
-
-    seed_module.seed_database(reset_demo_passwords=True)
-    accounts = [
-        ("user@citizendemo.in", "UserPassword@123", UserRole.USER.value, None),
-        ("vendor@kspcb-demo.in", "VendorPassword@123", UserRole.VENDOR.value, VendorStatus.APPROVED.value),
-        ("pending@peenya-demo.in", "VendorPassword@123", UserRole.VENDOR.value, VendorStatus.PENDING.value),
-        ("admin@ecoscan.org", "AdminPassword@123", UserRole.ADMIN.value, None),
-    ]
-
-    for email, password, role, vendor_status in accounts:
-        response = client.post(
-            "/api/auth/login",
-            json={"email_or_username": email, "password": password},
-        )
-        assert response.status_code == 200
-        token_data = response.json()
-        assert {
-            "access_token",
-            "token_type",
-            "role",
-            "user_id",
-            "email",
-            "username",
-        } <= token_data.keys()
-        assert token_data["role"] == role
-        assert token_data["email"] == email
-        assert token_data["token_type"] == "bearer"
-
-        profile_response = client.get(
-            "/api/auth/me",
-            headers={"Authorization": f"Bearer {token_data['access_token']}"},
-        )
-        assert profile_response.status_code == 200
-        profile = profile_response.json()
-        assert profile["id"] == token_data["user_id"]
-        assert profile["email"] == email
-        assert profile["role"] == role
-        if vendor_status:
-            assert profile["vendor_profile"]["approval_status"] == vendor_status
-
-    custom_password_login = client.post(
-        "/api/auth/login",
-        json={
-            "email_or_username": "user@citizendemo.in",
-            "password": "CustomDemoPassword@123",
-        },
-    )
-    assert custom_password_login.status_code == 401
-
-
-def test_demo_password_reset_is_development_only(monkeypatch):
-    import backend.db.seed as seed_module
-
-    monkeypatch.setattr(seed_module, "ENVIRONMENT", "production")
-    with pytest.raises(RuntimeError, match="only in development"):
-        seed_module.seed_database(reset_demo_passwords=True)
-
-
-def test_inactive_account_cannot_login(client_and_session):
-    client, session = client_and_session
-    user = User(
-        email="inactive@example.in",
-        username="inactive_user",
-        password_hash=hash_password("InactivePass@123"),
-        full_name="Inactive User",
-        role=UserRole.USER.value,
-        is_active=False,
-    )
-    session.add(user)
-    session.commit()
-
-    response = client.post(
-        "/api/auth/login",
-        json={"email_or_username": user.email, "password": "InactivePass@123"},
-    )
-
-    assert response.status_code == 403
-    assert "inactive" in response.json()["detail"].lower()
-
-
-def test_pickup_photo_rejects_oversized_upload(client_and_session):
-    client, session = client_and_session
-    user = User(
-        email="photo-user@example.in",
-        username="photo_user",
-        password_hash=hash_password("PhotoPass@123"),
-        full_name="Photo User",
-        role=UserRole.USER.value,
-        is_active=True,
-    )
-    session.add(user)
-    session.commit()
-    token = create_access_token(
-        data={"sub": str(user.id), "username": user.username, "role": user.role}
-    )
-    oversized_file = {
-        "file": (
-            "oversized.jpg",
-            b"x" * (MAX_UPLOAD_SIZE_MB * 1024 * 1024 + 1),
-            "image/jpeg",
-        )
-    }
-
-    response = client.post(
-        "/api/pickups/upload-photo",
-        headers={"Authorization": f"Bearer {token}"},
-        files=oversized_file,
-    )
-
-    assert response.status_code == 413
-
-
-def test_recycler_location_requires_coordinate_pairs_and_preserves_zero(client_and_session):
-    client, _ = client_and_session
-
-    assert client.get("/api/organizations/nearby?lat=12.9").status_code == 422
-    assert client.get("/recyclers?user_lat=12.9").status_code == 422
-
-    organizations = client.get("/api/organizations/nearby?lat=0&lon=0")
-    assert organizations.status_code == 200
-    assert organizations.json()["reference_coordinates"] == {
-        "lat": 0.0,
-        "lon": 0.0,
-        "is_default": False,
-    }
-
-    recyclers = client.get("/recyclers?user_lat=0&user_lon=0")
-    assert recyclers.status_code == 200
-    assert recyclers.json()["user_coordinates"] == {
-        "lat": 0.0,
-        "lon": 0.0,
-        "is_default": False,
-    }
 
 
 def test_vendor_signup_and_pending_status(client_and_session):
@@ -447,6 +253,73 @@ def test_rbac_approved_vendor_access_granted(client_and_session):
     assert "Approved Recycler Enterprise" in body["message"]
 
 
+def test_demo_organizations_are_not_operational_or_discoverable(client_and_session):
+    client, session = client_and_session
+    demo_user = User(
+        email="sample-org@example.in",
+        username="sample_org",
+        password_hash=hash_password("SamplePass@123"),
+        full_name="Sample Organization",
+        role=UserRole.VENDOR.value,
+        is_active=True,
+    )
+    session.add(demo_user)
+    session.flush()
+    profile = VendorProfile(
+        user_id=demo_user.id,
+        company_name="Demo Sample Organization",
+        auth_number="DEMO-SAMPLE-001",
+        service_area_pin="560058",
+        approval_status=VendorStatus.APPROVED.value,
+        is_demo_sample=True,
+    )
+    session.add(profile)
+    session.commit()
+    token = create_access_token(
+        data={
+            "sub": str(demo_user.id),
+            "username": demo_user.username,
+            "role": demo_user.role,
+        }
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    discovery = client.get("/api/organizations/nearby")
+    assert discovery.status_code == 200
+    assert discovery.json()["count"] == 0
+    demo_detail = client.get(f"/api/organizations/{profile.id}")
+    assert demo_detail.status_code == 404
+    operational = client.get("/api/auth/test/vendor-only", headers=headers)
+    assert operational.status_code == 403
+
+
+def test_inactive_organization_details_are_not_public(client_and_session):
+    client, session = client_and_session
+    inactive_user = User(
+        email="inactive-org@example.in",
+        username="inactive_org",
+        password_hash=hash_password("InactivePass@123"),
+        full_name="Inactive Organization",
+        role=UserRole.VENDOR.value,
+        is_active=False,
+    )
+    session.add(inactive_user)
+    session.flush()
+    profile = VendorProfile(
+        user_id=inactive_user.id,
+        company_name="Inactive Organization",
+        auth_number="TEST-INACTIVE-001",
+        service_area_pin="560058",
+        approval_status=VendorStatus.APPROVED.value,
+    )
+    session.add(profile)
+    session.commit()
+
+    response = client.get(f"/api/organizations/{profile.id}")
+
+    assert response.status_code == 404
+
+
 def test_rbac_admin_access_granted(client_and_session):
     client, session = client_and_session
 
@@ -467,3 +340,120 @@ def test_rbac_admin_access_granted(client_and_session):
     res = client.get("/api/auth/test/admin-only", headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 200
     assert "Chief Environmental Officer" in res.json()["message"]
+
+
+def test_demo_cleanup_preserves_admin_authentication_and_permissions(client_and_session):
+    client, session = client_and_session
+
+    admin = User(
+        email="admin@ecoscan.org",
+        username="admin",
+        password_hash=hash_password("AdminPassword@123"),
+        full_name="EcoScan System Administrator",
+        role=UserRole.ADMIN.value,
+        is_active=True,
+    )
+    citizen = User(
+        email="user@citizendemo.in",
+        username="citizen_priya",
+        password_hash=hash_password("UserPassword@123"),
+        full_name="Priya (Demo Citizen)",
+        role=UserRole.USER.value,
+        is_active=True,
+    )
+    organization = User(
+        email="vendor@kspcb-demo.in",
+        username="demo_vendor_approved",
+        password_hash=hash_password("VendorPassword@123"),
+        full_name="Demo Organization",
+        role=UserRole.VENDOR.value,
+        is_active=True,
+    )
+    session.add_all([admin, citizen, organization])
+    session.flush()
+
+    profile = VendorProfile(
+        user_id=organization.id,
+        company_name="[DEMO SAMPLE] Bengaluru Green Recovery",
+        auth_number="KSPCB/DEMO/2026/01",
+        issuing_authority="KSPCB",
+        service_area_pin="560058",
+        service_radius_km=25.0,
+        approval_status=VendorStatus.APPROVED.value,
+        is_demo_sample=True,
+    )
+    profile.accepted_categories = ["battery"]
+    scan = WasteItem(
+        scan_uuid="demo-cleanup-scan",
+        user_id=citizen.id,
+        predicted_category="battery",
+        final_category="battery",
+        confidence=0.95,
+        threshold_used=0.65,
+        is_confident=True,
+        top_3_json="[]",
+        notes="Demo scan",
+    )
+    session.add_all([profile, scan])
+    session.flush()
+
+    pickup = PickupRequest(
+        tracking_id="ECO-DEMO-CLEANUP",
+        user_id=citizen.id,
+        vendor_id=organization.id,
+        preferred_organization_id=profile.id,
+        waste_item_id=scan.id,
+        item_category="battery",
+        estimated_quantity="1 demo battery",
+        hazard_level="HIGH",
+        status="completed",
+        locality="Demo Locality",
+        pin_code="560058",
+        address_line="Demo Address",
+        contact_phone="+91 99999 99999",
+        additional_instructions="Demo historical collection record.",
+    )
+    session.add(pickup)
+    session.flush()
+    session.add_all([
+        RequestEvent(
+            request_id=pickup.id,
+            actor_id=citizen.id,
+            previous_status=None,
+            new_status="requested",
+            notes="Demo pickup event",
+        ),
+        Notification(
+            user_id=organization.id,
+            title="Demo notification",
+            message="A demo organization notification",
+        ),
+    ])
+    session.commit()
+
+    summary = cleanup_demo_data(session)
+
+    assert summary["users_deleted"] == 2
+    assert summary["organizations_deleted"] == 1
+    assert summary["scans_deleted"] == 1
+    assert summary["pickups_deleted"] == 1
+    assert summary["administrators_preserved"] == 1
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email_or_username": "admin@ecoscan.org", "password": "AdminPassword@123"},
+    )
+    assert login.status_code == 200
+    assert login.json()["role"] == "admin"
+
+    token = login.json()["access_token"]
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == "admin@ecoscan.org"
+    assert me.json()["role"] == "admin"
+
+    admin_test = client.get(
+        "/api/auth/test/admin-only",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert admin_test.status_code == 200

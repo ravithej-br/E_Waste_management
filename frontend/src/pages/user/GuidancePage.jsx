@@ -30,20 +30,18 @@ export default function GuidancePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">Safe Disposal Guidance & Hazard Rules</h1>
-        <p className="text-sm text-slate-600">
-          Category-by-category handling checklists grounded in India&apos;s E-Waste (Management) Rules 2022.
-        </p>
-      </div>
+      <header>
+        <h1 className="text-2xl font-bold text-slate-950">Disposal guidance</h1>
+        <p className="mt-1 text-sm text-slate-600">Choose a category for practical handling and disposal advice.</p>
+      </header>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex gap-2 overflow-x-auto pb-1">
         {categories.map((cat) => (
           <button
             key={cat.slug}
             type="button"
             onClick={() => setSelectedSlug(cat.slug)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+            className={`shrink-0 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
               cat.slug === active?.slug
                 ? 'bg-forest-900 text-white border-forest-900'
                 : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400'
@@ -55,59 +53,65 @@ export default function GuidancePage() {
       </div>
 
       {active && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="flex items-center gap-3">
               <span className="text-3xl">{CATEGORY_ICONS[active.slug] || '📦'}</span>
               <div>
                 <h2 className="text-xl font-bold text-slate-900">{active.display_name}</h2>
-                <p className="text-xs text-slate-500">{active.source_reference}</p>
+                {active.description && <p className="mt-1 text-sm text-slate-600">{active.description}</p>}
               </div>
             </div>
             <HazardBadge level={active.hazard_level} />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Safe Handling Steps</h3>
-              <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700">
-                {(active.safe_handling || []).map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
+          <div className="space-y-5">
+            <section>
+              <h3 className="text-sm font-semibold text-slate-900">Safe handling</h3>
+              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-slate-700">
+                {(active.safe_handling || []).map((step) => <li key={step}>{step}</li>)}
               </ul>
-            </div>
+            </section>
 
-            <div className="space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Storage & Toxic Substances</h3>
-              <div className="flex flex-wrap gap-1.5">
-                {(active.toxic_compounds || []).map((t) => (
-                  <span key={t} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">
-                    {t}
-                  </span>
-                ))}
+            {active.disposal_method && (
+              <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+                <h3 className="font-semibold">Disposal instructions</h3>
+                <p className="mt-1">{active.disposal_method}</p>
+              </section>
+            )}
+
+            {active.extra_care_notes && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                <p><strong>Important safety note:</strong> {active.extra_care_notes}</p>
               </div>
-              <ul className="list-disc pl-5 space-y-1.5 text-sm text-slate-700 pt-1">
-                {(active.storage_tips || []).map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ul>
-            </div>
+            )}
+
+            <details className="rounded-xl border border-slate-200 px-4 py-3">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-700">More technical information</summary>
+              <div className="mt-4 space-y-4">
+                {active.toxic_compounds?.length > 0 && (
+                  <section>
+                    <h3 className="text-xs font-semibold text-slate-700">Potentially harmful substances</h3>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {active.toxic_compounds.map((compound) => (
+                        <span key={compound} className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{compound}</span>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {active.storage_tips?.length > 0 && (
+                  <section>
+                    <h3 className="text-xs font-semibold text-slate-700">Storage advice</h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-600">
+                      {active.storage_tips.map((tip) => <li key={tip}>{tip}</li>)}
+                    </ul>
+                  </section>
+                )}
+                {active.source_reference && <p className="text-xs text-slate-500">Source: {active.source_reference}</p>}
+              </div>
+            </details>
           </div>
-
-          {active.disposal_method && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-950">
-              <strong>Authorized Disposal Method:</strong> {active.disposal_method}
-            </div>
-          )}
-
-          {active.extra_care_notes && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-2.5 text-sm text-rose-900">
-              <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-              <div>
-                <strong>Emergency & Extra Care:</strong> {active.extra_care_notes}
-              </div>
-            </div>
-          )}
 
           <div className="flex justify-end">
             <Link

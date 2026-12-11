@@ -1,16 +1,12 @@
 import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Recycle,
   LayoutDashboard,
   Camera,
-  ShieldAlert,
-  MapPin,
-  PackagePlus,
   ClipboardList,
   User as UserIcon,
   Building2,
-  CalendarClock,
   History,
   Users,
   CheckSquare,
@@ -19,160 +15,185 @@ import {
   LogOut,
   Menu,
   X,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import NotificationBell from '../components/NotificationBell';
 
 const MENU_BY_ROLE = {
   user: [
-    { to: '/user/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/user/scanner', label: 'AI Scanner', icon: Camera },
-    { to: '/user/guidance', label: 'Disposal Guidance', icon: ShieldAlert },
-    { to: '/user/recyclers', label: 'Nearby Recyclers & Map', icon: MapPin },
-    { to: '/user/pickups/new', label: 'Request Pickup', icon: PackagePlus },
-    { to: '/user/pickups', label: 'My Pickups & Track', icon: ClipboardList },
+    { to: '/user/dashboard', label: 'Home', icon: LayoutDashboard },
+    { to: '/user/scanner', label: 'Scan & Dispose', icon: Camera },
+    { to: '/user/pickups', label: 'My Requests', icon: ClipboardList },
     { to: '/user/profile', label: 'Profile', icon: UserIcon },
   ],
   organization: [
-    { to: '/organization/dashboard', label: 'Dashboard & Stats', icon: LayoutDashboard },
-    { to: '/organization/requests', label: 'Incoming & Active', icon: ClipboardList },
-    { to: '/organization/schedule', label: 'Collection Schedule', icon: CalendarClock },
+    { to: '/organization/dashboard', label: 'Overview', icon: LayoutDashboard },
+    { to: '/organization/requests', label: 'Pickup Requests', icon: ClipboardList },
     { to: '/organization/history', label: 'Collection History', icon: History },
-    { to: '/organization/profile', label: 'Organization Profile', icon: Building2 },
+    { to: '/organization/profile', label: 'Profile', icon: Building2 },
   ],
   admin: [
-    { to: '/admin/dashboard', label: 'Admin Overview', icon: LayoutDashboard },
-    { to: '/admin/organizations', label: 'Verify Organizations', icon: CheckSquare },
-    { to: '/admin/users', label: 'User Management', icon: Users },
-    { to: '/admin/pickups', label: 'All Pickups', icon: ClipboardList },
+    { to: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard },
+    { to: '/admin/organizations', label: 'Organizations', icon: CheckSquare },
+    { to: '/admin/users', label: 'Users', icon: Users },
+    { to: '/admin/pickups', label: 'Pickups', icon: ClipboardList },
     { to: '/admin/categories', label: 'Waste Categories', icon: Layers },
-    { to: '/admin/analytics', label: 'Platform Analytics', icon: BarChart3 },
+    { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
   ],
 };
 
 export default function DashboardLayout() {
   const { user, role, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const navigate = useNavigate();
 
   const navItems = MENU_BY_ROLE[role] || MENU_BY_ROLE.user;
   const roleBadge =
-    role === 'admin' ? 'Administrator' : role === 'organization' ? 'Recycler Organization' : 'Citizen User';
+    role === 'admin' ? 'Administrator' : role === 'organization' ? 'Recycler Organization' : 'Citizen';
 
   const handleLogout = () => {
     logout();
     navigate('/login');
   };
 
-  const SidebarContent = () => (
-    <div className="flex flex-col h-full bg-forest-900 text-slate-100">
-      <div className="h-16 px-5 flex items-center gap-2.5 border-b border-forest-800 shrink-0">
-        <div className="w-9 h-9 rounded-xl bg-emerald-500 text-forest-950 flex items-center justify-center">
-          <Recycle className="w-5 h-5" />
-        </div>
-        <div className="min-w-0">
-          <div className="font-bold text-white leading-tight">EcoScan</div>
-          <div className="text-[11px] font-medium text-emerald-300 truncate">{roleBadge}</div>
-        </div>
+  const SidebarContent = ({ compact = false }) => (
+    <div className="flex h-full flex-col bg-[#103d30] text-slate-100">
+      <div className={`flex h-16 shrink-0 items-center border-b border-white/10 ${compact ? 'justify-center px-2' : 'gap-2.5 px-5'}`}>
+        <Link to="/" className="flex min-w-0 items-center gap-2.5" aria-label="EcoScan home">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-400 text-forest-950">
+            <Recycle className="h-5 w-5" />
+          </div>
+          {!compact && (
+            <div className="min-w-0">
+              <div className="font-bold leading-tight text-white">EcoScan</div>
+              <div className="truncate text-[11px] font-medium text-emerald-200">{roleBadge}</div>
+            </div>
+          )}
+        </Link>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/user/pickups'}
-              onClick={() => setSidebarOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-emerald-500 text-forest-950 font-semibold shadow-sm'
-                    : 'text-slate-200 hover:bg-forest-800 hover:text-white'
-                }`
-              }
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </NavLink>
-          );
-        })}
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        {navItems.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === '/user/pickups'}
+            onClick={() => setSidebarOpen(false)}
+            title={compact ? label : undefined}
+            className={({ isActive }) =>
+              `flex items-center rounded-xl py-2.5 text-sm font-medium transition ${
+                compact ? 'justify-center px-2' : 'gap-3 px-3.5'
+              } ${
+                isActive
+                  ? 'bg-emerald-400 font-semibold text-forest-950'
+                  : 'text-slate-200 hover:bg-white/10 hover:text-white'
+              }`
+            }
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            {!compact && <span className="truncate">{label}</span>}
+          </NavLink>
+        ))}
       </nav>
 
-      <div className="p-3 border-t border-forest-800 space-y-2 shrink-0">
-        <div className="px-3 py-2 rounded-xl bg-forest-950/60 border border-forest-800">
-          <p className="text-xs font-semibold text-white truncate">{user?.full_name}</p>
-          <p className="text-[11px] text-slate-400 truncate">{user?.email}</p>
+      {!compact && (
+        <div className="shrink-0 border-t border-white/10 p-3">
+          <div className="mb-2 rounded-xl border border-white/10 bg-black/10 px-3 py-2">
+            <p className="truncate text-xs font-semibold text-white">{user?.full_name}</p>
+            <p className="truncate text-[11px] text-slate-300">{user?.email}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-rose-100 transition hover:bg-rose-950/40 hover:text-white"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign out
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-rose-200 hover:bg-rose-950/60 hover:text-white transition-colors"
-        >
-          <LogOut className="w-4 h-4" />
-          Sign Out
-        </button>
-      </div>
+      )}
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* Desktop sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-forest-800 sticky top-0 h-screen">
-        <SidebarContent />
+    <div className="flex min-h-screen bg-[#f7f9f7]">
+      <aside className={`sticky top-0 hidden h-screen shrink-0 border-r border-emerald-950/10 transition-[width] duration-200 lg:block ${sidebarCollapsed ? 'w-20' : 'w-64'}`}>
+        <SidebarContent compact={sidebarCollapsed} />
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+          className="absolute -right-3 top-20 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm hover:text-emerald-800"
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+        </button>
       </aside>
 
-      {/* Mobile drawer */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/50" onClick={() => setSidebarOpen(false)} />
-          <div className="relative w-64 max-w-full h-full z-10 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(false)}
-              className="absolute top-4 right-3 p-1.5 rounded-lg text-slate-300 hover:text-white"
-              aria-label="Close Sidebar"
-            >
-              <X className="w-5 h-5" />
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <button type="button" className="fixed inset-0 bg-slate-950/40" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />
+          <div className="relative z-10 h-full w-72 max-w-[85vw] shadow-2xl">
+            <button type="button" onClick={() => setSidebarOpen(false)} className="absolute right-3 top-4 z-20 rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label="Close navigation">
+              <X className="h-5 w-5" />
             </button>
             <SidebarContent />
           </div>
         </div>
       )}
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100"
-              aria-label="Open Navigation"
-            >
-              <Menu className="w-5 h-5" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" onClick={() => setSidebarOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="Open navigation">
+              <Menu className="h-5 w-5" />
             </button>
-            <span className="text-sm font-semibold text-slate-700 hidden sm:inline">
-              Smart E-Waste Management & Recycling Portal
-            </span>
+            <span className="truncate text-sm font-semibold text-slate-700">{roleBadge}</span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <NotificationBell />
-            <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center">
-                {(user?.full_name || 'U').slice(0, 1).toUpperCase()}
-              </div>
-              <div className="text-right leading-tight">
-                <p className="text-xs font-semibold text-slate-900">{user?.full_name}</p>
-                <p className="text-[11px] text-slate-500">{roleBadge}</p>
-              </div>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((open) => !open)}
+                className="flex items-center gap-2 rounded-xl p-1.5 text-left hover:bg-slate-50"
+                aria-expanded={profileOpen}
+                aria-label="Open user profile menu"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-900">
+                  {(user?.full_name || 'U').slice(0, 1).toUpperCase()}
+                </span>
+                <span className="hidden max-w-36 sm:block">
+                  <span className="block truncate text-xs font-semibold text-slate-900">{user?.full_name}</span>
+                  <span className="block truncate text-[11px] text-slate-500">{roleBadge}</span>
+                </span>
+                <ChevronDown className="hidden h-4 w-4 text-slate-400 sm:block" />
+              </button>
+              {profileOpen && (
+                <div className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+                  {role !== 'admin' && (
+                    <Link
+                      to={role === 'organization' ? '/organization/profile' : '/user/profile'}
+                      onClick={() => setProfileOpen(false)}
+                      className="block rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                    >
+                      View profile
+                    </Link>
+                  )}
+                  <button type="button" onClick={handleLogout} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-700 hover:bg-rose-50">
+                    <LogOut className="h-4 w-4" /> Sign out
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto animate-fade-up">
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
       </div>

@@ -15,14 +15,14 @@ from typing import Optional
 from PIL import Image, ImageOps
 
 from config import TEMP_PHOTO_DIR, PICKUP_UPLOADS_DIR, TEMP_PHOTO_MAX_AGE_HOURS
+from backend.image_validation import validate_image_bytes
 
 
 def _clean_and_save_jpeg(image_bytes: bytes, dest_dir: Path, prefix: str = "pickup") -> str:
     dest_dir.mkdir(parents=True, exist_ok=True)
-    img = Image.open(io.BytesIO(image_bytes))
-    img.verify()
-    img = Image.open(io.BytesIO(image_bytes))
-    img = ImageOps.exif_transpose(img)
+    validate_image_bytes(image_bytes)
+    with Image.open(io.BytesIO(image_bytes)) as opened_image:
+        img = ImageOps.exif_transpose(opened_image).copy()
     if img.mode != "RGB":
         img = img.convert("RGB")
     img.thumbnail((800, 800), Image.Resampling.BILINEAR)

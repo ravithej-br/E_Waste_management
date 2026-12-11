@@ -9,14 +9,15 @@ import sys
 import sqlite3
 import hashlib
 import secrets
+import os
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, Tuple, List, Dict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DB_DIR = PROJECT_ROOT / "data"
-DB_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = DB_DIR / "users.db"
+DB_PATH = Path(os.environ.get("EWASTE_AUTH_DB_PATH", DB_DIR / "users.db"))
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
 def _get_connection():

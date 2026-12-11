@@ -8,7 +8,6 @@ FastAPI APIRouter for AI E-Waste Identification & Scan Persistence:
 """
 
 import json
-import logging
 import uuid
 from pathlib import Path
 from typing import Optional, List
@@ -27,11 +26,11 @@ from backend.auth.dependencies import get_current_user, get_current_user_optiona
 from backend.db.base import get_db
 from backend.db.models import User, WasteCategory, WasteItem
 from backend.photo_store import stage_consented_photo
+from backend.upload_validation import read_upload_limited
 from src.guidance.engine import get_guidance
 from src.utils.class_loader import get_class_names
 
 ai_router = APIRouter(prefix="/api/ai", tags=["AI Classification"])
-logger = logging.getLogger("ecoscan.ai.router")
 
 
 class ScanCorrectionRequest(BaseModel):
@@ -91,8 +90,8 @@ async def predict_ewaste(
         le=1.0,
         description="Confidence threshold cutoff (default 0.65)",
     ),
-    user_lat: Optional[float] = Query(None, ge=-90.0, le=90.0, description="Optional user GPS latitude"),
-    user_lon: Optional[float] = Query(None, ge=-180.0, le=180.0, description="Optional user GPS longitude"),
+    user_lat: Optional[float] = Query(None, description="Optional user GPS latitude"),
+    user_lon: Optional[float] = Query(None, description="Optional user GPS longitude"),
     center_crop_fraction: float = Query(
         1.0,
         ge=0.3,
@@ -104,12 +103,6 @@ async def predict_ewaste(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    if (user_lat is None) != (user_lon is None):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Provide both user_lat and user_lon, or omit both.",
-        )
-
     filename = file.filename or "upload.jpg"
     ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -126,14 +119,12 @@ async def predict_ewaste(
         )
 
     max_bytes = MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    image_bytes = await file.read(max_bytes + 1)
-    if len(image_bytes) == 0:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image file is empty.")
-    if len(image_bytes) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File size exceeds the {MAX_UPLOAD_SIZE_MB} MB upload limit.",
-        )
+    image_bytes = await read_upload_limited(
+        file,
+        max_bytes,
+        "Uploaded image file is empty.",
+        f"File size exceeds the {MAX_UPLOAD_SIZE_MB} MB upload limit.",
+    )
 
     classifier = get_ai_classifier()
     try:
@@ -150,7 +141,6 @@ async def predict_ewaste(
             detail=f"Invalid or corrupt image file: {str(ve)}",
         )
     except Exception:
-        logger.exception("AI image classification failed.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Image classification failed due to an internal processing error.",

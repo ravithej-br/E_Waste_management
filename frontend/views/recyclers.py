@@ -161,14 +161,14 @@ def render_recyclers_page():
             })
         df_map = pd.DataFrame(map_points)
         st.map(df_map, latitude="lat", longitude="lon", zoom=11)
-        st.caption("Center point: Your chosen location | Blue pins: KSPCB licensed facilities")
+        st.caption("Only independently verified recycler records are shown. Map pins do not imply authorization.")
 
     with col_cards:
         st.markdown("### 🏭 Nearest Facilities")
         st.caption("Click **▶ View Full Details** on any facility for hours, directions, and material guidance.")
 
         if not results:
-            st.warning("No facilities found accepting this specific category. Try 'All Categories'.")
+            st.warning("No independently verified recycler records are currently available. Contact local authorities to confirm a facility before visiting.")
         else:
             for idx, r in enumerate(results, 1):
                 rich = full_db.get(r["id"], r)

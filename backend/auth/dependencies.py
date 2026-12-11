@@ -119,6 +119,11 @@ def get_current_organization_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Organization profile not found for this account",
         )
+    if current_user.vendor_profile.is_demo_sample:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo sample organization accounts cannot access operational features.",
+        )
     return current_user
 
 
@@ -141,6 +146,11 @@ def get_current_approved_vendor(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Vendor profile not found for this account",
+        )
+    if profile.is_demo_sample:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo sample organization accounts cannot access operational features.",
         )
 
     if profile.approval_status == VendorStatus.PENDING.value:
