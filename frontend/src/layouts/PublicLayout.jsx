@@ -15,18 +15,15 @@ export default function PublicLayout() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
-      <header className="sticky top-0 z-40 bg-forest-900 text-white shadow-sm border-b border-forest-800">
+    <div className="min-h-screen flex flex-col bg-[#f7f9f7]">
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 text-slate-900 shadow-sm backdrop-blur">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500 text-forest-950 flex items-center justify-center shadow-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-900">
               <Recycle className="w-5 h-5" />
             </div>
             <div>
-              <span className="font-bold text-lg tracking-tight text-white">EcoScan</span>
-              <span className="hidden sm:inline-block ml-2 text-[11px] font-medium px-2 py-0.5 rounded-full bg-forest-800 text-emerald-300 border border-forest-700">
-                Smart E-Waste Platform
-              </span>
+            <span className="font-bold text-lg tracking-tight text-slate-950">EcoScan</span>
             </div>
           </Link>
 
@@ -39,8 +36,8 @@ export default function PublicLayout() {
                 className={({ isActive }) =>
                   `px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
                     isActive
-                      ? 'bg-forest-800 text-emerald-300'
-                      : 'text-slate-200 hover:text-white hover:bg-forest-800/60'
+                      ? 'bg-emerald-50 text-emerald-900'
+                      : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100'
                   }`
                 }
               >
@@ -54,7 +51,7 @@ export default function PublicLayout() {
               <>
                 <Link
                   to={getDashboardPathForRole(role)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-forest-950 text-sm font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-forest-800"
                 >
                   {user?.full_name?.split(' ')[0] || 'Dashboard'}
                   <ArrowRight className="w-4 h-4" />
@@ -62,7 +59,7 @@ export default function PublicLayout() {
                 <button
                   type="button"
                   onClick={logout}
-                  className="px-3 py-2 rounded-xl text-sm font-medium text-slate-200 hover:text-white hover:bg-forest-800"
+                  className="rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-950"
                 >
                   Sign Out
                 </button>
@@ -71,13 +68,13 @@ export default function PublicLayout() {
               <>
                 <Link
                   to="/login"
-                  className="px-3.5 py-2 rounded-xl text-sm font-medium text-slate-100 hover:bg-forest-800 transition-colors"
+                  className="rounded-xl px-3.5 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950"
                 >
                   Login
                 </Link>
                 <Link
                   to="/register"
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-forest-950 text-sm font-semibold transition-colors shadow-sm"
+                  className="rounded-xl bg-forest-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-forest-800"
                 >
                   Get Started
                 </Link>
@@ -88,7 +85,7 @@ export default function PublicLayout() {
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="md:hidden p-2 rounded-lg text-slate-200 hover:bg-forest-800"
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden"
             aria-label="Toggle Menu"
           >
             {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -96,7 +93,7 @@ export default function PublicLayout() {
         </div>
 
         {mobileOpen && (
-          <div className="md:hidden bg-forest-950 border-t border-forest-800 px-4 py-4 space-y-2">
+          <div className="space-y-2 border-t border-slate-200 bg-white px-4 py-4 md:hidden">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
@@ -105,19 +102,19 @@ export default function PublicLayout() {
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
                   `block px-3 py-2 rounded-lg text-sm font-medium ${
-                    isActive ? 'bg-forest-800 text-emerald-300' : 'text-slate-200 hover:bg-forest-800'
+                    isActive                     ? 'bg-emerald-50 text-emerald-900' : 'text-slate-600 hover:bg-slate-100'
                   }`
                 }
               >
                 {item.label}
               </NavLink>
             ))}
-            <div className="pt-2 border-t border-forest-800 flex flex-col gap-2">
+            <div className="flex flex-col gap-2 border-t border-slate-200 pt-2">
               {isAuthenticated ? (
                 <Link
                   to={getDashboardPathForRole(role)}
                   onClick={() => setMobileOpen(false)}
-                  className="w-full text-center px-4 py-2.5 rounded-xl bg-emerald-500 text-forest-950 font-semibold text-sm"
+                  className="w-full rounded-xl bg-forest-900 px-4 py-2.5 text-center text-sm font-semibold text-white"
                 >
                   Go to Dashboard
                 </Link>
@@ -126,14 +123,14 @@ export default function PublicLayout() {
                   <Link
                     to="/login"
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center px-4 py-2 rounded-xl border border-forest-700 text-white text-sm font-medium"
+                    className="w-full rounded-xl border border-slate-300 px-4 py-2 text-center text-sm font-medium text-slate-700"
                   >
                     Login
                   </Link>
                   <Link
                     to="/register"
                     onClick={() => setMobileOpen(false)}
-                    className="w-full text-center px-4 py-2.5 rounded-xl bg-emerald-500 text-forest-950 font-semibold text-sm"
+                    className="w-full rounded-xl bg-forest-900 px-4 py-2.5 text-center text-sm font-semibold text-white"
                   >
                     Create Account
                   </Link>
@@ -148,33 +145,18 @@ export default function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="bg-forest-950 text-slate-300 border-t border-forest-900">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 md:grid-cols-3 gap-8">
-          <div>
-            <div className="flex items-center gap-2 text-white font-bold text-base">
-              <Recycle className="w-5 h-5 text-emerald-400" />
-              EcoScan Smart E-Waste Platform
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-7 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div className="max-w-md">
+            <div className="flex items-center gap-2 font-bold text-slate-900">
+              <Recycle className="h-5 w-5 text-emerald-700" />
+              EcoScan
             </div>
-            <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-              AI-powered e-waste identification using EfficientNet-B0 ONNX, India E-Waste Rules 2022
-              guidance, OpenStreetMap recycler discovery, and role-based doorstep pickup management.
-            </p>
+            <p className="mt-1 text-xs leading-5 text-slate-500">A simpler way to identify e-waste and find responsible disposal options.</p>
           </div>
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-3">Platform Links</h4>
-            <ul className="space-y-2 text-xs">
-              <li><Link to="/how-it-works" className="hover:text-white">How It Works</Link></li>
-              <li><Link to="/categories" className="hover:text-white">E-Waste Categories & Hazards</Link></li>
-              <li><Link to="/about" className="hover:text-white">About Project & Architecture</Link></li>
-              <li><Link to="/register" className="hover:text-white">Register User / Organization</Link></li>
-            </ul>
-          </div>
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-3">Compliance Disclaimer</h4>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Guidance is informational and aligned with India&apos;s E-Waste (Management) Rules 2022.
-              Demo recycling organizations are clearly marked as academic demonstration records.
-            </p>
+          <div className="flex items-center gap-5 text-sm font-medium text-slate-600">
+            <Link to="/about" className="hover:text-emerald-800">About</Link>
+            <span className="text-xs text-slate-400">© {new Date().getFullYear()} EcoScan</span>
           </div>
         </div>
       </footer>

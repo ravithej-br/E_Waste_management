@@ -1,45 +1,25 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LogIn, KeyRound, AlertCircle } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, KeyRound, Leaf, LoaderCircle, LockKeyhole, LogIn } from 'lucide-react';
 import { useAuth, getDashboardPathForRole } from '../../context/AuthContext';
 
-const DEMO_ACCOUNTS = [
-  {
-    label: 'Citizen User',
-    email: 'user@citizendemo.in',
-    password: 'UserPassword@123',
-    badge: 'USER',
-  },
-  {
-    label: 'Verified Recycler Org',
-    email: 'vendor@kspcb-demo.in',
-    password: 'VendorPassword@123',
-    badge: 'ORG (VERIFIED)',
-  },
-  {
-    label: 'Pending Recycler Org',
-    email: 'pending@peenya-demo.in',
-    password: 'VendorPassword@123',
-    badge: 'ORG (PENDING)',
-  },
-  {
-    label: 'System Admin',
-    email: 'admin@ecoscan.org',
-    password: 'AdminPassword@123',
-    badge: 'ADMIN',
-  },
-];
+const DEMO_ADMIN = {
+  email: 'admin@ecoscan.org',
+  password: 'AdminPassword@123',
+};
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -52,103 +32,108 @@ export default function LoginPage() {
     }
   };
 
-  const handleDemoFill = (acct) => {
-    setIdentifier(acct.email);
-    setPassword(acct.password);
+  const fillAdmin = () => {
+    setIdentifier(DEMO_ADMIN.email);
+    setPassword(DEMO_ADMIN.password);
     setError(null);
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
-      <div className="md:col-span-7 bg-white rounded-3xl border border-slate-200 p-7 sm:p-8 shadow-sm">
-        <div className="mb-6">
-          <h1 className="text-2xl font-extrabold text-slate-900">Sign In to EcoScan</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Access your Citizen, Recycling Organization, or Administrator dashboard.
-          </p>
+    <div className="mx-auto grid min-h-[calc(100vh-9rem)] max-w-5xl items-center gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_0.8fr] lg:px-8">
+      <section className="mx-auto w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="mb-7">
+          <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800">
+            <Leaf className="h-5 w-5" />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Welcome back to EcoScan</h1>
+          <p className="mt-1.5 text-sm text-slate-600">Sign in to continue to your account.</p>
         </div>
 
         {error && (
-          <div className="mb-5 rounded-xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5 text-sm text-rose-800">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-              Email or Username
-            </label>
+            <label htmlFor="login-identifier" className="mb-1.5 block text-sm font-medium text-slate-700">Email or username</label>
             <input
+              id="login-identifier"
               type="text"
+              autoComplete="username"
               required
               value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="e.g. user@citizendemo.in"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+              onChange={(event) => setIdentifier(event.target.value)}
+              placeholder="Enter your email or username"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-              Password
-            </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-            />
+            <label htmlFor="login-password" className="mb-1.5 block text-sm font-medium text-slate-700">Password</label>
+            <div className="relative">
+              <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Enter your password"
+                className="w-full rounded-xl border border-slate-300 py-3 pl-10 pr-12 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((visible) => !visible)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-forest-900 hover:bg-forest-800 disabled:opacity-60 text-white font-semibold py-3 text-sm transition-colors"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-forest-900 py-3 text-sm font-semibold text-white transition hover:bg-forest-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <LogIn className="w-4 h-4" />
-            {submitting ? 'Signing In...' : 'Sign In'}
+            {submitting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+            {submitting ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
 
-        <p className="text-sm text-slate-600 text-center mt-6">
-          Don&apos;t have an account?{' '}
-          <Link to="/register" className="font-semibold text-emerald-700 hover:underline">
-            Register here
-          </Link>
+        <p className="mt-6 text-center text-sm text-slate-600">
+          New to EcoScan? <Link to="/register" className="font-semibold text-emerald-800 hover:underline">Create an account</Link>
         </p>
-      </div>
+      </section>
 
-      <div className="md:col-span-5 bg-slate-100 rounded-3xl border border-slate-200 p-6 space-y-4">
-        <div className="flex items-center gap-2 text-forest-900 font-bold text-sm">
-          <KeyRound className="w-4 h-4 text-emerald-600" />
-          Demo Credentials (Academic Evaluation)
-        </div>
-        <p className="text-xs text-slate-600">
-          Click any demo role below to pre-fill the login form. Demo accounts are seeded for local testing only.
-        </p>
-        <div className="space-y-2.5">
-          {DEMO_ACCOUNTS.map((acct) => (
+      <aside className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6">
+        <details>
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-slate-700">
+            <KeyRound className="h-4 w-4 text-emerald-700" />
+            Administrator demo access
+            <span className="ml-auto text-xs font-medium text-slate-500">Optional</span>
+          </summary>
+          <div className="mt-4 border-t border-slate-200 pt-4">
+            <p className="text-xs leading-5 text-slate-600">For administrator evaluation, prefill the existing demo account.</p>
             <button
-              key={acct.email}
               type="button"
-              onClick={() => handleDemoFill(acct)}
-              className="w-full text-left rounded-xl bg-white border border-slate-200 hover:border-emerald-400 p-3 transition-colors"
+              onClick={fillAdmin}
+              className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-left transition hover:border-emerald-300 hover:bg-emerald-50/50"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900">{acct.label}</span>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {acct.badge}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 font-mono mt-1">{acct.email}</p>
+              <span className="block text-xs font-semibold text-slate-800">Fill administrator credentials</span>
+              <span className="mt-1 block font-mono text-xs text-slate-500">{DEMO_ADMIN.email}</span>
+              <span className="mt-1 block font-mono text-xs text-slate-500">{DEMO_ADMIN.password}</span>
             </button>
-          ))}
-        </div>
-      </div>
+            <p className="mt-2 text-[11px] text-slate-500">Demo access is provided for administrator evaluation.</p>
+          </div>
+        </details>
+      </aside>
     </div>
   );
 }

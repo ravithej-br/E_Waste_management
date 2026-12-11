@@ -3,20 +3,48 @@
 @tailwind utilities;
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
     scroll-behavior: smooth;
+    background: #f7f9f7;
   }
+
   body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background-color: #f8fafc;
-    color: #0f172a;
+    margin: 0;
+    min-width: 320px;
+    background-color: #f7f9f7;
+    color: #17211d;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #059669;
+    outline-offset: 2px;
   }
 }
 
-/* Clean Leaflet container defaults */
 .leaflet-container {
   font-family: 'Inter', system-ui, sans-serif;
   z-index: 1;
+  max-width: 100%;
 }
 
 @keyframes fadeSlideUp {
@@ -32,4 +60,15 @@
 
 .animate-fade-up {
   animation: fadeSlideUp 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
