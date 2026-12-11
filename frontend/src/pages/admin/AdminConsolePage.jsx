@@ -54,7 +54,7 @@ function StatCard({ title, value, icon: Icon, detail }) {
   );
 }
 
-function AdminDashboard({ dashboard, analytics, showStats = true }) {
+function AdminDashboard({ dashboard, analytics, showStats = true, showAnalytics = false }) {
   const stats = dashboard || {};
   const trends = analytics?.monthly_trends || [];
   const categories = analytics?.category_stats || [];
@@ -67,13 +67,24 @@ function AdminDashboard({ dashboard, analytics, showStats = true }) {
       </header>
       {showStats && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard title="Citizen Users" value={stats.total_users} icon={Users} />
-          <StatCard title="Organizations" value={stats.total_organizations} icon={Building2} detail={`${stats.verified_organizations ?? 0} verified · ${stats.pending_organizations ?? 0} pending`} />
-          <StatCard title="Pickup Requests" value={stats.total_requests} icon={ClipboardList} detail={`${stats.pending_requests ?? 0} pending · ${stats.active_requests ?? 0} active`} />
-          <StatCard title="AI Scans" value={stats.total_ai_scans} icon={Activity} />
+          <StatCard title="Pending approvals" value={stats.pending_organizations} icon={Building2} />
+          <StatCard title="Total citizens" value={stats.total_users} icon={Users} />
+          <StatCard title="Verified organizations" value={stats.verified_organizations} icon={ShieldCheck} />
+          <StatCard title="Active pickups" value={stats.active_requests} icon={ClipboardList} />
         </div>
       )}
-      <div className="grid gap-5 xl:grid-cols-2">
+      {!showAnalytics && (
+        <Link to="/admin/organizations" className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 transition hover:border-emerald-400">
+          <div>
+            <h2 className="font-semibold text-emerald-950">Organization approvals</h2>
+            <p className="mt-1 text-sm text-emerald-900">
+              {stats.pending_organizations ?? 0} applications waiting for review
+            </p>
+          </div>
+          <span className="shrink-0 text-sm font-semibold text-emerald-900">Review <ArrowRight className="ml-1 inline h-4 w-4" /></span>
+        </Link>
+      )}
+      {showAnalytics && <div className="grid gap-5 xl:grid-cols-2">
         <section className={PANEL}>
           <h2 className="mb-4 font-bold text-slate-900">Monthly Pickup Trends</h2>
           {trends.length ? (
@@ -106,7 +117,8 @@ function AdminDashboard({ dashboard, analytics, showStats = true }) {
             </div>
           ) : <EmptyState title="No category data yet" description="Category distribution will appear when pickups are created." />}
         </section>
-      </div>
+      </div>}
+      {showAnalytics && (
       <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
         <h2 className="font-bold text-emerald-950">Estimated Environmental Impact</h2>
         <p className="mt-1 text-sm text-emerald-900">
@@ -116,6 +128,8 @@ function AdminDashboard({ dashboard, analytics, showStats = true }) {
         <p className="mt-2 text-xs text-emerald-800">{impact.methodology || 'Estimates use completed pickup weights or category-average weights and documented category factors.'}</p>
         {impact.is_estimated && <span className="mt-3 inline-flex rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800">ESTIMATED, NOT MEASURED</span>}
       </section>
+      )}
+      {showAnalytics && (
       <section className={PANEL}>
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="font-bold text-slate-900">Organization Performance</h2>
@@ -136,6 +150,7 @@ function AdminDashboard({ dashboard, analytics, showStats = true }) {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }
@@ -480,7 +495,7 @@ export default function AdminConsolePage() {
       {loading ? <LoadingSpinner message={`Loading ${title.toLowerCase()}…`} /> : (
         <>
           {section === 'dashboard' && <AdminDashboard dashboard={data?.dashboard} analytics={data?.analytics} />}
-          {section === 'analytics' && <AdminDashboard dashboard={null} analytics={data} showStats={false} />}
+          {section === 'analytics' && <AdminDashboard dashboard={null} analytics={data} showStats={false} showAnalytics />}
           {section === 'organizations' && <OrganizationsView organizations={data || []} filter={orgFilter} setFilter={setOrgFilter} refresh={load} setNotice={setNotice} setError={setError} />}
           {section === 'users' && <UsersView users={data || []} role={userRole} setRole={setUserRole} query={userQuery} setQuery={setUserQuery} refresh={load} currentUser={user} setNotice={setNotice} setError={setError} />}
           {section === 'pickups' && <PickupsView pickups={data || []} status={pickupStatus} setStatus={setPickupStatus} category={pickupCategory} setCategory={setPickupCategory} refresh={load} />}
