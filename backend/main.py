@@ -48,6 +48,7 @@ from backend.admin.router import admin_router, categories_router
 from backend.notifications.router import notifications_router
 from backend.logging_config import setup_structured_logging
 from backend.photo_store import purge_expired_photos, stage_consented_photo
+from backend.upload_validation import read_upload_limited
 
 api_logger = setup_structured_logging()
 
@@ -234,8 +235,8 @@ async def list_recyclers(
     return {
         "count": len(centers),
         "user_coordinates": {
-            "lat": user_lat or 12.9716,
-            "lon": user_lon or 77.5946,
+            "lat": user_lat if user_lat is not None else 12.9716,
+            "lon": user_lon if user_lon is not None else 77.5946,
             "is_default": user_lat is None or user_lon is None,
         },
         "filter_class": class_name,
@@ -277,19 +278,12 @@ async def predict(
         )
 
     max_bytes = MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    image_bytes = await file.read()
-
-    if len(image_bytes) == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file is empty.",
-        )
-
-    if len(image_bytes) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File size ({round(len(image_bytes) / (1024 * 1024), 2)} MB) exceeds {MAX_UPLOAD_SIZE_MB} MB limit.",
-        )
+    image_bytes = await read_upload_limited(
+        file,
+        max_bytes,
+        "Uploaded file is empty.",
+        f"File size exceeds the {MAX_UPLOAD_SIZE_MB} MB upload limit.",
+    )
 
     try:
         result = get_ai_classifier().classify(

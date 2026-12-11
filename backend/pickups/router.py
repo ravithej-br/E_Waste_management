@@ -47,9 +47,11 @@ from backend.pickups.service import (
     cancel_pickup_request,
     update_pickup_status_unified,
     serialize_pickup,
+    organization_pickup_distance,
 )
 from backend.pickups.geo_lookup import lookup_pin_coordinates, calculate_haversine_distance
 from backend.photo_store import resolve_pickup_photo_path, save_pickup_upload
+from backend.upload_validation import read_upload_limited
 
 pickups_router = APIRouter(prefix="/api/pickups", tags=["Pickup Workflow"])
 
@@ -101,11 +103,12 @@ async def upload_pickup_photo(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=f"Unsupported MIME type '{content_type}'.",
         )
-    data = await file.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="Uploaded photo is empty.")
-    if len(data) > MAX_UPLOAD_SIZE_MB * 1024 * 1024:
-        raise HTTPException(status_code=413, detail=f"Photo exceeds {MAX_UPLOAD_SIZE_MB} MB limit.")
+    data = await read_upload_limited(
+        file,
+        MAX_UPLOAD_SIZE_MB * 1024 * 1024,
+        "Uploaded photo is empty.",
+        f"Photo exceeds {MAX_UPLOAD_SIZE_MB} MB limit.",
+    )
     try:
         stored_name = save_pickup_upload(data)
     except Exception:
@@ -186,8 +189,6 @@ def get_available_pickups(
     max_distance_km: Optional[float] = Query(None, description="Optional distance filter in km"),
 ):
     profile = current_vendor.vendor_profile
-    accepted_cats = [c.lower() for c in profile.accepted_categories]
-
     # Targeted to this org OR open unassigned pool
     query = (
         db.query(PickupRequest)
@@ -201,31 +202,12 @@ def get_available_pickups(
         )
     )
 
-    if accepted_cats:
-        query = query.filter(
-            or_(
-                PickupRequest.preferred_organization_id == profile.id,
-                PickupRequest.item_category.in_(accepted_cats),
-            )
-        )
-
     all_open = query.order_by(PickupRequest.created_at.desc()).all()
 
-    v_lat, v_lon = profile.latitude, profile.longitude
-    if v_lat is None or v_lon is None:
-        v_lat, v_lon, _ = lookup_pin_coordinates(profile.service_area_pin)
-
     results = []
-    max_radius = max_distance_km or profile.service_radius_km
-
     for r in all_open:
-        r_lat, r_lon = r.latitude, r.longitude
-        if r_lat is None or r_lon is None:
-            r_lat, r_lon, _ = lookup_pin_coordinates(r.pin_code)
-
-        dist = calculate_haversine_distance(v_lat, v_lon, r_lat, r_lon)
-        # Always include requests directly targeted to this organization; filter open-pool by radius
-        if r.preferred_organization_id == profile.id or max_radius is None or dist <= max_radius:
+        dist = organization_pickup_distance(r, profile, max_distance_km)
+        if dist is not None:
             results.append(serialize_pickup(r, current_vendor, distance_km=dist))
 
     results.sort(key=lambda x: x.distance_km if x.distance_km is not None else 999.0)
@@ -441,10 +423,15 @@ def get_pickup_photo(
     is_requester = req.user_id == current_user.id
     is_assigned = req.vendor_id == current_user.id
     is_admin = current_user.role == UserRole.ADMIN.value
-    my_org_id = current_user.vendor_profile.id if current_user.vendor_profile else None
-    is_targeted = my_org_id is not None and req.preferred_organization_id == my_org_id
+    profile = current_user.vendor_profile
+    is_eligible_org = (
+        is_organization_role(current_user.role)
+        and profile is not None
+        and profile.approval_status == VendorStatus.APPROVED.value
+        and organization_pickup_distance(req, profile) is not None
+    )
 
-    if not (is_requester or is_assigned or is_admin or is_targeted):
+    if not (is_requester or is_assigned or is_admin or is_eligible_org):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to view this pickup photo.")
 
     photo_path = resolve_pickup_photo_path(req.photo_filename)
@@ -505,15 +492,16 @@ def get_pickup_by_id(
         and profile is not None
         and profile.approval_status == VendorStatus.APPROVED.value
     )
+    is_eligible_org = is_approved_org and organization_pickup_distance(req, profile) is not None
 
-    if not (is_requester or is_admin or is_assigned or is_approved_org):
+    if not (is_requester or is_admin or is_assigned or is_eligible_org):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not authorized to access this pickup request.",
         )
 
     response = serialize_pickup(req, current_user)
-    if is_approved_org and not is_assigned:
+    if is_eligible_org and not is_assigned:
         response.user_id = None
         response.requester_name = None
         response.additional_instructions = None

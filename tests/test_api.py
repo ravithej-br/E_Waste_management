@@ -74,7 +74,8 @@ def test_recyclers_endpoint_default(client):
     response = client.get("/recyclers")
     assert response.status_code == 200
     data = response.json()
-    assert data["count"] > 0
+    assert data["count"] == 0
+    assert data["centers"] == []
     assert len(data["centers"]) <= 5
     # Check distance ordering
     distances = [c["distance_km"] for c in data["centers"]]

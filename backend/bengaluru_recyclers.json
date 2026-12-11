@@ -1,7 +1,7 @@
 {
   "_version": "2.0",
-  "_last_updated": "2026-10-30",
-  "_disclaimer": "Recycler details are compiled from KSPCB and CPCB public records for academic and civic reference. Contact numbers, operating hours and procedures must be verified with respective centers prior to physical visits.",
+  "_last_updated": null,
+  "_disclaimer": "These legacy recycler records have not been independently verified and are excluded from search results. Verify current authorization, address, contact details, accepted materials, and operating hours from authoritative sources before use.",
   "default_city": "Bengaluru",
   "centers": [
     {
@@ -34,7 +34,7 @@
         "keyboard":      ["Bag keyboards to prevent loose key caps during transport", "Data-bearing keyboards (biometric) require secure chain-of-custody form"],
         "monitor_crt":   ["DO NOT attempt to dismantle — CRT contains lead oxide under vacuum pressure", "Transport screen-face up only", "Facility has dedicated CRT splitting enclosure with lead recovery"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "India's pioneer scientific e-waste recycling facility licensed for precious metal recovery and CRT splitting."
     },
     {
@@ -66,7 +66,7 @@
         "battery":       ["Keep terminals covered with tape to prevent short-circuit during transit", "Lithium batteries must be discharged below 30% charge if possible"],
         "monitor_crt":   ["Book a slot by phone for bulky CRT monitors (> 21 inch)", "Transport secured flat in the boot of a vehicle — do not tilt screen forward"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "Authorized e-waste dismantler and IT asset disposal specialist in Peenya cluster."
     },
     {
@@ -98,7 +98,7 @@
         "battery":       ["Segregate by type: Li-ion, NiMH, Lead-Acid in separate bags", "Lead-acid car batteries require pre-booking — call ahead"],
         "monitor_crt":   ["Call at least 24 hours in advance for bulky CRT pickups", "Facility handles leaded glass separation in-house"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "Full-capacity recycler handling southern Bengaluru and Electronic City industrial corridors."
     },
     {
@@ -130,7 +130,7 @@
         "keyboard":      ["Clean dust off before drop-off if possible", "Bulk (> 10 units) requires a quick call ahead"],
         "pcb":           ["Remove personal data from memory modules", "Small boards accepted at reception; large batches require scheduling"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "Convenient urban drop-off partner open on Sundays — ideal for household and consumer electronics in central Bengaluru."
     },
     {
@@ -161,7 +161,7 @@
         "pcb":           ["Bring a purchase invoice or asset tag for corporate boards", "Facility has ISO 14001 certification for PCB processing"],
         "monitor_crt":   ["Primarily serves corporates — call to confirm if accepting individual units", "CRT lead glass recovery on-site; implosion-safe handling"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "Specialized in corporate IT asset refurbishment, take-back drives, and EPR compliance. Weekdays only."
     },
     {
@@ -193,7 +193,7 @@
         "pcb":           ["Individual boards accepted without advance booking", "Precious metal yield report available on request"],
         "keyboard":      ["Walk-in accepted; no prior appointment needed"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "West Bengaluru collection facility with battery neutralization protocol. Easy access from Yeshwanthpur railway station."
     },
     {
@@ -226,7 +226,7 @@
         "keyboard":      ["Drop-off at gate reception; no appointment required"],
         "mobile_phone":  ["Data destruction available on request", "Bulk take-back programmes for corporate clients available"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "North Bengaluru large-scale e-waste and fluorescent lamp recycling center. Open from 8 AM."
     },
     {
@@ -257,7 +257,7 @@
         "keyboard":      ["Walk-in welcome; reception open until 7 PM on weekdays"],
         "pcb":           ["Small boards and RAM sticks accepted without appointment", "Larger batches forwarded to main plant with audit trail"]
       },
-      "verification_status": "verify",
+      "verification_status": "unverified",
       "notes": "Consumer electronic drop-off hub in central-east Bengaluru. Self-service battery drop box available after hours. Instant EPR receipts."
     }
   ]

@@ -136,6 +136,7 @@ def get_nearby_organizations(
         .join(User, VendorProfile.user_id == User.id)
         .filter(
             VendorProfile.approval_status == VendorStatus.APPROVED.value,
+            VendorProfile.is_demo_sample.is_(False),
             User.is_active.is_(True),
         )
         .all()
@@ -203,6 +204,7 @@ def list_verified_organizations(
         .join(User, VendorProfile.user_id == User.id)
         .filter(
             VendorProfile.approval_status == VendorStatus.APPROVED.value,
+            VendorProfile.is_demo_sample.is_(False),
             User.is_active.is_(True),
         )
         .order_by(VendorProfile.company_name.asc())
@@ -399,9 +401,12 @@ def update_my_organization(
 def get_organization_by_id(org_id: int, db: Session = Depends(get_db)):
     vp = (
         db.query(VendorProfile)
+        .join(User, VendorProfile.user_id == User.id)
         .filter(
             VendorProfile.id == org_id,
             VendorProfile.approval_status == VendorStatus.APPROVED.value,
+            VendorProfile.is_demo_sample.is_(False),
+            User.is_active.is_(True),
         )
         .first()
     )

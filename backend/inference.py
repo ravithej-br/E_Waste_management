@@ -33,17 +33,14 @@ from config import (
 from src.utils.class_loader import get_class_names
 from src.guidance.engine import apply_temperature_scaling, get_guidance
 from backend.geo_service import get_nearest_centers
+from backend.image_validation import validate_image_bytes as _validate_image_bytes
 
 logger = logging.getLogger("inference")
 
 
 def validate_image_bytes(image_bytes: bytes) -> None:
-    """Validate image integrity without requiring an inference model."""
-    try:
-        with Image.open(io.BytesIO(image_bytes)) as image:
-            image.verify()
-    except Exception as exc:
-        raise ValueError(f"Corrupt or unreadable image file: {exc}") from exc
+    """Validate supported image format, dimensions, and integrity."""
+    _validate_image_bytes(image_bytes)
 
 
 class EwasteInferenceEngine:

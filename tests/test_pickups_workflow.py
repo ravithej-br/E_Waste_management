@@ -14,6 +14,7 @@ Comprehensive test suite verifying Phase 8 Role-Based Pickup Workflow:
 
 import sys
 import json
+import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import pytest
@@ -26,6 +27,8 @@ from backend.db.models import (
     VendorProfile,
     UserRole,
     VendorStatus,
+    Notification,
+    WasteItem,
 )
 from backend.auth.security import hash_password, create_access_token
 
@@ -171,6 +174,12 @@ def test_citizen_create_pickup_and_get_my_pickups(workflow_setup):
     assert data["address_line"] == "Plot 42, 2nd Cross, Peenya Industrial Area"
     assert data["contact_phone"] == "+91 98450 11111"
     request_id = data["id"]
+    org_one = session.query(User).filter_by(username="vendor_peenya").one()
+    org_two = session.query(User).filter_by(username="vendor_whitefield").one()
+    pending_org = session.query(User).filter_by(username="vendor_pending").one()
+    assert session.query(Notification).filter_by(user_id=org_one.id, title="New Pickup Request").count() == 1
+    assert session.query(Notification).filter_by(user_id=org_two.id, title="New Pickup Request").count() == 1
+    assert session.query(Notification).filter_by(user_id=pending_org.id, title="New Pickup Request").count() == 0
 
     # Citizen lists their pickups
     my_res = client.get("/api/pickups/my", headers=headers)
@@ -224,6 +233,8 @@ def test_pickup_details_are_limited_to_targeted_organization(workflow_setup):
             "address_line": "Private pickup address",
             "contact_phone": "+91 98450 11111",
             "preferred_organization_id": preferred_org.id,
+            "photo_consent": True,
+            "photo_filename": "consented-photo.jpg",
         },
         headers={"Authorization": f"Bearer {tokens['citizen']}"},
     )
@@ -243,11 +254,19 @@ def test_pickup_details_are_limited_to_targeted_organization(workflow_setup):
         f"/api/pickups/{request_id}",
         headers={"Authorization": f"Bearer {tokens['vendor2']}"},
     )
-    assert unrelated.status_code == 200
-    assert unrelated.json()["address_line"].startswith("[Restricted")
-    assert unrelated.json()["contact_phone"] == "[Protected - Released upon Pickup Acceptance]"
-    assert unrelated.json()["additional_instructions"] is None
-    assert unrelated.json()["events"] == []
+    assert unrelated.status_code == 403
+
+    pending = client.get(
+        f"/api/pickups/{request_id}",
+        headers={"Authorization": f"Bearer {tokens['pending_vendor']}"},
+    )
+    assert pending.status_code == 403
+    for token_key in ("vendor2", "pending_vendor"):
+        photo = client.get(
+            f"/api/pickups/{request_id}/photo",
+            headers={"Authorization": f"Bearer {tokens[token_key]}"},
+        )
+        assert photo.status_code == 403
 
 
 def test_vendor_atomic_acceptance_and_privacy_unmasking(workflow_setup):
@@ -280,15 +299,119 @@ def test_vendor_atomic_acceptance_and_privacy_unmasking(workflow_setup):
     assert data["address_line"] == "Factory 12, Peenya Industrial Estate"
     assert data["contact_phone"] == "+91 98450 12345"
 
-    # 4. Third-party vendor 2 inspects request: details MUST STILL BE MASKED
+    # 4. A non-assigned organization cannot retrieve the request.
     v2_headers = {"Authorization": f"Bearer {tokens['vendor2']}"}
     inspect_res = client.get(f"/api/pickups/{req_id}", headers=v2_headers)
-    assert inspect_res.status_code == 200
-    assert inspect_res.json()["address_line"].startswith("[Restricted")
-    assert inspect_res.json()["contact_phone"] == "[Protected - Released upon Pickup Acceptance]"
-    v2_data = inspect_res.json()
-    assert v2_data["address_line"] == "[Restricted to Accepted Vendor - Locality: Peenya]"
-    assert v2_data["contact_phone"] == "[Protected - Released upon Pickup Acceptance]"
+    assert inspect_res.status_code == 403
+
+
+def test_open_pickup_acceptance_requires_category_and_service_area(workflow_setup):
+    client, session, tokens = workflow_setup
+    vendor = session.query(VendorProfile).filter_by(company_name="Peenya Eco Recyclers Pvt Ltd").one()
+    vendor.service_radius_km = 0.1
+    session.commit()
+
+    headers = {"Authorization": f"Bearer {tokens['citizen']}"}
+    outside_area = client.post(
+        "/api/pickups/",
+        json={
+            "item_category": "battery",
+            "estimated_quantity": "1 battery",
+            "locality": "Central Bengaluru",
+            "pin_code": "560001",
+            "address_line": "12 Example Road, Central Bengaluru",
+            "contact_phone": "+91 98450 11111",
+        },
+        headers=headers,
+    )
+    assert outside_area.status_code == 201
+    response = client.post(
+        f"/api/pickups/{outside_area.json()['id']}/accept",
+        headers={"Authorization": f"Bearer {tokens['vendor1']}"},
+    )
+    assert response.status_code == 403
+
+    unsupported_category = client.post(
+        "/api/pickups/",
+        json={
+            "item_category": "keyboard",
+            "estimated_quantity": "1 keyboard",
+            "locality": "Peenya",
+            "pin_code": "560058",
+            "address_line": "12 Example Road, Peenya",
+            "contact_phone": "+91 98450 11111",
+        },
+        headers=headers,
+    )
+    assert unsupported_category.status_code == 201
+    for vendor_key in ("vendor1", "vendor2"):
+        response = client.post(
+            f"/api/pickups/{unsupported_category.json()['id']}/accept",
+            headers={"Authorization": f"Bearer {tokens[vendor_key]}"},
+        )
+        assert response.status_code == 403
+
+
+def test_pickup_rejects_another_users_scan(workflow_setup):
+    client, session, tokens = workflow_setup
+    other_user = User(
+        email="other-citizen@example.in",
+        username="other_citizen",
+        password_hash=hash_password("OtherPass@123"),
+        full_name="Other Citizen",
+        role=UserRole.USER.value,
+        is_active=True,
+    )
+    session.add(other_user)
+    session.flush()
+    scan = WasteItem(
+        scan_uuid=str(uuid.uuid4()),
+        user_id=other_user.id,
+        predicted_category="battery",
+        final_category="battery",
+        confidence=0.9,
+        top_3_json="[]",
+    )
+    session.add(scan)
+    session.commit()
+
+    response = client.post(
+        "/api/pickups/",
+        json={
+            "item_category": "battery",
+            "estimated_quantity": "1 battery",
+            "locality": "Peenya",
+            "pin_code": "560058",
+            "address_line": "12 Example Road, Peenya",
+            "contact_phone": "+91 98450 11111",
+            "waste_item_id": scan.id,
+        },
+        headers={"Authorization": f"Bearer {tokens['citizen']}"},
+    )
+
+    assert response.status_code == 404
+    assert "authenticated user" in response.json()["detail"]
+
+
+def test_pickup_date_validation_rejects_past_dates(workflow_setup):
+    client, _, tokens = workflow_setup
+
+    response = client.post(
+        "/api/pickups/",
+        json={
+            "item_category": "battery",
+            "estimated_quantity": "1 battery",
+            "locality": "Peenya",
+            "pin_code": "560058",
+            "address_line": "12 Example Road, Peenya",
+            "contact_phone": "+91 98450 11111",
+            "preferred_date": "2000-01-01",
+        },
+        headers={"Authorization": f"Bearer {tokens['citizen']}"},
+    )
+
+    assert response.status_code == 422
+    assert "cannot be in the past" in response.json()["detail"][0]["msg"]
 
 
 def test_concurrency_double_accept_conflict(workflow_setup):

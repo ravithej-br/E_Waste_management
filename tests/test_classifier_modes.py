@@ -74,6 +74,21 @@ def test_health_reports_manual_fallback_and_categories(client, unavailable_class
     assert len(categories) == 7
 
 
+def test_health_reports_the_loaded_model_state(client):
+    classifier = ai_router_module.get_ai_classifier()
+
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["model_available"] is classifier.is_available()
+    if data["model_available"]:
+        assert data["model_loaded"] in {ONNX_INT8_NAME, ONNX_FP32_NAME}
+        assert data["execution_provider"] == "CPUExecutionProvider"
+    else:
+        assert data["model_loaded"] == "manual_fallback"
+        assert data["execution_provider"] == "none"
+
+
 def test_manual_fallback_response_includes_seeded_categories(client, unavailable_classifier):
     response = client.post(
         "/api/ai/predict",
@@ -114,3 +129,34 @@ def test_invalid_image_is_rejected_without_model(client, unavailable_classifier,
     )
 
     assert response.status_code == 400
+
+
+def test_image_content_must_match_supported_formats(client, unavailable_classifier):
+    buffer = io.BytesIO()
+    Image.new("RGB", (224, 224), color=(100, 150, 200)).save(buffer, format="GIF")
+
+    response = client.post(
+        "/api/ai/predict",
+        files={"file": ("sample.jpg", buffer.getvalue(), "image/jpeg")},
+    )
+
+    assert response.status_code == 400
+    assert "Unsupported image format" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "module"),
+    [
+        ("/predict", main_module),
+        ("/api/ai/predict", ai_router_module),
+    ],
+)
+def test_oversized_upload_is_rejected_before_full_read(client, monkeypatch, endpoint, module):
+    monkeypatch.setattr(module, "MAX_UPLOAD_SIZE_MB", 0)
+
+    response = client.post(
+        endpoint,
+        files={"file": ("sample.jpg", b"oversized", "image/jpeg")},
+    )
+
+    assert response.status_code == 413

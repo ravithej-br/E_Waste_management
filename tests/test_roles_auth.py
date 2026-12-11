@@ -253,6 +253,73 @@ def test_rbac_approved_vendor_access_granted(client_and_session):
     assert "Approved Recycler Enterprise" in body["message"]
 
 
+def test_demo_organizations_are_not_operational_or_discoverable(client_and_session):
+    client, session = client_and_session
+    demo_user = User(
+        email="sample-org@example.in",
+        username="sample_org",
+        password_hash=hash_password("SamplePass@123"),
+        full_name="Sample Organization",
+        role=UserRole.VENDOR.value,
+        is_active=True,
+    )
+    session.add(demo_user)
+    session.flush()
+    profile = VendorProfile(
+        user_id=demo_user.id,
+        company_name="Demo Sample Organization",
+        auth_number="DEMO-SAMPLE-001",
+        service_area_pin="560058",
+        approval_status=VendorStatus.APPROVED.value,
+        is_demo_sample=True,
+    )
+    session.add(profile)
+    session.commit()
+    token = create_access_token(
+        data={
+            "sub": str(demo_user.id),
+            "username": demo_user.username,
+            "role": demo_user.role,
+        }
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    discovery = client.get("/api/organizations/nearby")
+    assert discovery.status_code == 200
+    assert discovery.json()["count"] == 0
+    demo_detail = client.get(f"/api/organizations/{profile.id}")
+    assert demo_detail.status_code == 404
+    operational = client.get("/api/auth/test/vendor-only", headers=headers)
+    assert operational.status_code == 403
+
+
+def test_inactive_organization_details_are_not_public(client_and_session):
+    client, session = client_and_session
+    inactive_user = User(
+        email="inactive-org@example.in",
+        username="inactive_org",
+        password_hash=hash_password("InactivePass@123"),
+        full_name="Inactive Organization",
+        role=UserRole.VENDOR.value,
+        is_active=False,
+    )
+    session.add(inactive_user)
+    session.flush()
+    profile = VendorProfile(
+        user_id=inactive_user.id,
+        company_name="Inactive Organization",
+        auth_number="TEST-INACTIVE-001",
+        service_area_pin="560058",
+        approval_status=VendorStatus.APPROVED.value,
+    )
+    session.add(profile)
+    session.commit()
+
+    response = client.get(f"/api/organizations/{profile.id}")
+
+    assert response.status_code == 404
+
+
 def test_rbac_admin_access_granted(client_and_session):
     client, session = client_and_session
 

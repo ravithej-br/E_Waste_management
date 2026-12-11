@@ -26,6 +26,7 @@ from backend.auth.dependencies import get_current_user, get_current_user_optiona
 from backend.db.base import get_db
 from backend.db.models import User, WasteCategory, WasteItem
 from backend.photo_store import stage_consented_photo
+from backend.upload_validation import read_upload_limited
 from src.guidance.engine import get_guidance
 from src.utils.class_loader import get_class_names
 
@@ -118,14 +119,12 @@ async def predict_ewaste(
         )
 
     max_bytes = MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    image_bytes = await file.read()
-    if len(image_bytes) == 0:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image file is empty.")
-    if len(image_bytes) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File size exceeds the {MAX_UPLOAD_SIZE_MB} MB upload limit.",
-        )
+    image_bytes = await read_upload_limited(
+        file,
+        max_bytes,
+        "Uploaded image file is empty.",
+        f"File size exceeds the {MAX_UPLOAD_SIZE_MB} MB upload limit.",
+    )
 
     classifier = get_ai_classifier()
     try:

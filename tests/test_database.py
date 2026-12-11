@@ -24,7 +24,7 @@ from backend.db.models import (
     VendorStatus,
     PickupStatus,
 )
-from backend.db.seed import hash_password
+from backend.auth.security import hash_password
 
 
 def test_table_creation(db_session):
