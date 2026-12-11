@@ -107,6 +107,8 @@ _raw_cors            = os.getenv(
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
 )
 CORS_ORIGINS         = [o.strip() for o in _raw_cors.split(",") if o.strip()]
+if ENVIRONMENT == "production" and "*" in CORS_ORIGINS:
+    raise RuntimeError("Production CORS_ORIGINS must list explicit trusted origins.")
 RATE_LIMIT_PER_MIN   = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
 NOMINATIM_USER_AGENT = os.getenv(
     "NOMINATIM_USER_AGENT",

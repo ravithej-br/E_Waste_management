@@ -110,8 +110,8 @@ async def query_nominatim(lat: float, lon: float, category: str = "e-waste") -> 
                 results = resp.json()
                 _NOMINATIM_CACHE[cache_key] = (time.time(), results)
                 return results
-    except Exception as e:
-        logger.warning(f"Nominatim lookup failed: {e}.")
+    except Exception as exc:
+        logger.warning("Nominatim lookup failed (%s).", type(exc).__name__)
 
     return []
 
@@ -183,7 +183,7 @@ async def geocode_location(query: str) -> list[dict]:
                 _GEOCODE_CACHE[cache_key] = (time.time(), formatted)
                 return formatted
     except Exception as exc:
-        logger.warning(f"Nominatim geocoding failed for '{cleaned}': {exc}")
+        logger.warning("Nominatim geocoding failed (%s).", type(exc).__name__)
 
     return []
 

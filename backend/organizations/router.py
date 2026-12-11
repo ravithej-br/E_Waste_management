@@ -127,7 +127,13 @@ def get_nearby_organizations(
     limit: int = Query(20, ge=1, le=50),
     db: Session = Depends(get_db),
 ):
-    is_default_location = lat is None or lon is None
+    if (lat is None) != (lon is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide both lat and lon, or omit both.",
+        )
+
+    is_default_location = lat is None
     ref_lat = lat if lat is not None else DEFAULT_BLR_LAT
     ref_lon = lon if lon is not None else DEFAULT_BLR_LON
 
