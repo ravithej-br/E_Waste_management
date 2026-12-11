@@ -29,6 +29,8 @@ from backend.db.models import (
     PickupStatus,
     STATUS_INPUT_ALIASES,
     to_canonical_status,
+    WasteCategory,
+    WasteItem,
 )
 from backend.pickups.schemas import (
     PickupCreateRequest,
@@ -38,7 +40,7 @@ from backend.pickups.schemas import (
     PickupResponse,
     RequestEventOut,
 )
-from backend.pickups.geo_lookup import lookup_pin_coordinates
+from backend.pickups.geo_lookup import calculate_haversine_distance, lookup_pin_coordinates
 from backend.photo_store import delete_staged_photo
 from backend.auth.dependencies import is_organization_role
 
@@ -74,33 +76,154 @@ def _infer_quantity_count(estimated_quantity: str, explicit_count: int) -> int:
     return max(1, explicit_count or 1)
 
 
+def organization_pickup_distance(
+    request: PickupRequest,
+    profile: VendorProfile,
+    max_distance_km: Optional[float] = None,
+) -> Optional[float]:
+    """Return distance when an organization can view or accept a request."""
+    if profile.is_demo_sample:
+        return None
+    if (
+        request.status != PickupStatus.REQUESTED.value
+        or request.vendor_id is not None
+    ):
+        return None
+    if request.preferred_organization_id not in (None, profile.id):
+        return None
+    accepted_categories = {
+        category.lower() for category in profile.accepted_categories
+    }
+    if request.item_category.lower() not in accepted_categories:
+        return None
+
+    vendor_lat, vendor_lon = profile.latitude, profile.longitude
+    if vendor_lat is None or vendor_lon is None:
+        vendor_lat, vendor_lon, _ = lookup_pin_coordinates(
+            profile.service_area_pin
+        )
+    request_lat, request_lon = request.latitude, request.longitude
+    if request_lat is None or request_lon is None:
+        request_lat, request_lon, _ = lookup_pin_coordinates(request.pin_code)
+
+    distance = calculate_haversine_distance(
+        vendor_lat,
+        vendor_lon,
+        request_lat,
+        request_lon,
+    )
+    if request.preferred_organization_id == profile.id:
+        return distance
+
+    radius = (
+        max_distance_km
+        if max_distance_km is not None
+        else profile.service_radius_km
+    )
+    if radius is not None and distance > radius:
+        return None
+    return distance
+
+
 def create_pickup_request(
     db: Session,
     user: User,
     payload: PickupCreateRequest,
 ) -> PickupRequest:
     """Creates a new pickup request in 'requested' (PENDING) state and records audit event."""
-    target_org_id = payload.preferred_organization_id or payload.organization_id
+    category_slug = payload.item_category.strip().lower()
+    category = (
+        db.query(WasteCategory)
+        .filter(
+            WasteCategory.slug == category_slug,
+            WasteCategory.is_active.is_(True),
+        )
+        .first()
+    )
+    if not category:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown or inactive e-waste category '{category_slug}'.",
+        )
+
+    if payload.waste_item_id is not None:
+        scan = (
+            db.query(WasteItem)
+            .filter(
+                WasteItem.id == payload.waste_item_id,
+                WasteItem.user_id == user.id,
+            )
+            .first()
+        )
+        if not scan:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Linked scan was not found for the authenticated user.",
+            )
+
+    target_org_id = (
+        payload.preferred_organization_id or payload.organization_id
+    )
     target_org: Optional[VendorProfile] = None
     if target_org_id is not None:
-        target_org = db.query(VendorProfile).filter(VendorProfile.id == target_org_id).first()
+        target_org = (
+            db.query(VendorProfile)
+            .filter(VendorProfile.id == target_org_id)
+            .first()
+        )
         if not target_org:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Selected recycling organization not found.")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Selected recycling organization not found.",
+            )
         if target_org.approval_status != VendorStatus.APPROVED.value:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Pickup requests can only be assigned to verified/approved recycling organizations.",
+                detail=(
+                    "Pickup requests can only be assigned to verified/"
+                    "approved recycling organizations."
+                ),
+            )
+        if target_org.is_demo_sample:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Demo sample organizations cannot receive pickup "
+                    "requests."
+                ),
+            )
+        if not target_org.user or not target_org.user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "The selected recycling organization is not currently "
+                    "active."
+                ),
+            )
+        target_categories = {
+            value.lower() for value in target_org.accepted_categories
+        }
+        if category_slug not in target_categories:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "The selected recycling organization does not accept "
+                    "this e-waste category."
+                ),
             )
 
     tracking_id = generate_tracking_id()
-    hazard = payload.hazard_level or DEFAULT_HAZARDS.get(payload.item_category.lower(), "MODERATE")
+    hazard = payload.hazard_level or DEFAULT_HAZARDS.get(category_slug, "MODERATE")
 
     if payload.latitude is not None and payload.longitude is not None:
         lat, lon = payload.latitude, payload.longitude
     else:
         lat, lon, _ = lookup_pin_coordinates(payload.pin_code)
 
-    qty_count = _infer_quantity_count(payload.estimated_quantity, payload.quantity_count)
+    qty_count = _infer_quantity_count(
+        payload.estimated_quantity,
+        payload.quantity_count,
+    )
     extra_notes = payload.additional_instructions or payload.notes
 
     request = PickupRequest(
@@ -108,7 +231,7 @@ def create_pickup_request(
         user_id=user.id,
         preferred_organization_id=target_org.id if target_org else None,
         waste_item_id=payload.waste_item_id,
-        item_category=payload.item_category.lower(),
+        item_category=category_slug,
         estimated_quantity=payload.estimated_quantity,
         quantity_count=qty_count,
         approx_weight_kg=payload.approx_weight_kg,
@@ -124,7 +247,11 @@ def create_pickup_request(
         preferred_time=payload.preferred_time,
         additional_instructions=extra_notes,
         photo_consent=bool(payload.photo_consent or payload.photo_filename),
-        photo_filename=payload.photo_filename if (payload.photo_consent or payload.photo_filename) else None,
+        photo_filename=(
+            payload.photo_filename
+            if (payload.photo_consent or payload.photo_filename)
+            else None
+        ),
     )
     db.add(request)
     db.flush()
@@ -139,24 +266,57 @@ def create_pickup_request(
         )
     )
 
+    eligible_orgs = [target_org] if target_org else []
+    if target_org is None:
+        profiles = (
+            db.query(VendorProfile)
+            .join(User, VendorProfile.user_id == User.id)
+            .filter(
+                VendorProfile.approval_status
+                == VendorStatus.APPROVED.value,
+                User.is_active.is_(True),
+            )
+            .all()
+        )
+        eligible_orgs = [
+            profile
+            for profile in profiles
+            if organization_pickup_distance(request, profile) is not None
+        ]
+
     db.add(
         Notification(
             user_id=user.id,
             title="Pickup Request Submitted",
             message=(
-                f"Request {tracking_id} submitted for {payload.item_category}."
-                + (f" Sent to {target_org.company_name}." if target_org else " Eligible verified recyclers notified.")
+                f"Request {tracking_id} submitted for {category_slug}."
+                + (
+                    f" Sent to {target_org.company_name}."
+                    if target_org
+                    else (
+                        f" {len(eligible_orgs)} eligible verified "
+                        "organization(s) were notified."
+                        if eligible_orgs
+                        else (
+                            " No verified organization currently matches "
+                            "the category and service area."
+                        )
+                    )
+                )
             ),
             link=f"/user/pickups/{request.id}",
         )
     )
 
-    if target_org:
+    for org in eligible_orgs:
         db.add(
             Notification(
-                user_id=target_org.user_id,
-                title="New Direct Pickup Request",
-                message=f"New {payload.item_category} pickup request ({tracking_id}) in {payload.locality} ({payload.pin_code}).",
+                user_id=org.user_id,
+                title="New Pickup Request",
+                message=(
+                    f"New {category_slug} pickup request ({tracking_id}) "
+                    f"in {payload.locality} ({payload.pin_code})."
+                ),
                 link=f"/organization/requests/{request.id}",
             )
         )
@@ -178,12 +338,22 @@ def accept_pickup_request_atomically(
     existing = db.query(PickupRequest).filter(PickupRequest.id == request_id).first()
     if not existing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pickup request not found")
+    if existing.status != PickupStatus.REQUESTED.value or existing.vendor_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This pickup request has already been claimed or is no longer available.",
+        )
 
-    my_org_id = vendor_user.vendor_profile.id if vendor_user.vendor_profile else None
-    if existing.preferred_organization_id is not None and existing.preferred_organization_id != my_org_id:
+    profile = vendor_user.vendor_profile
+    if profile is None or profile.approval_status != VendorStatus.APPROVED.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="This pickup request was submitted to a different recycling organization.",
+            detail="Only an approved recycling organization can accept pickup requests.",
+        )
+    if organization_pickup_distance(existing, profile) is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This pickup request is not eligible for your organization.",
         )
 
     now = utcnow()
@@ -582,7 +752,7 @@ def serialize_pickup(
         addr = f"[Restricted to Accepted Vendor - Locality: {req.locality}]"
         phone = "[Protected - Released upon Pickup Acceptance]"
         lat, lon, _ = lookup_pin_coordinates(req.pin_code)
-        photo_fname = req.photo_filename if req.photo_consent else None
+        photo_fname = None
 
     vendor_name = None
     if req.assigned_vendor:
@@ -604,12 +774,12 @@ def serialize_pickup(
                     id=ev.id,
                     request_id=ev.request_id,
                     actor_id=ev.actor_id,
-                    actor_name=actor_name,
-                    actor_role=actor_role,
+                    actor_name=actor_name if can_view_private else None,
+                    actor_role=actor_role if can_view_private else None,
                     previous_status=ev.previous_status,
                     new_status=ev.new_status,
                     canonical_status=to_canonical_status(ev.new_status),
-                    notes=ev.notes,
+                    notes=ev.notes if can_view_private else None,
                     timestamp=ev.timestamp,
                 )
             )
@@ -617,8 +787,8 @@ def serialize_pickup(
     return PickupResponse(
         id=req.id,
         tracking_id=req.tracking_id,
-        user_id=req.user_id,
-        requester_name=requester_name,
+        user_id=req.user_id if can_view_private else None,
+        requester_name=requester_name if can_view_private else None,
         vendor_id=req.vendor_id,
         vendor_company=vendor_name,
         preferred_organization_id=req.preferred_organization_id,
@@ -639,7 +809,7 @@ def serialize_pickup(
         longitude=lon,
         preferred_date=req.preferred_date,
         preferred_time=req.preferred_time,
-        additional_instructions=req.additional_instructions,
+        additional_instructions=req.additional_instructions if can_view_private else None,
         rejection_reason=req.rejection_reason,
         photo_consent=req.photo_consent,
         photo_filename=photo_fname,
@@ -648,6 +818,6 @@ def serialize_pickup(
         created_at=req.created_at,
         updated_at=req.updated_at,
         distance_km=distance_km,
-        events=event_list,
-        status_history=event_list,
+        events=event_list if can_view_private else [],
+        status_history=event_list if can_view_private else [],
     )

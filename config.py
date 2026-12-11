@@ -4,6 +4,8 @@ Every other module imports from here. Never hardcode magic numbers elsewhere.
 """
 
 import os
+import secrets
+import warnings
 from pathlib import Path
 
 try:
@@ -97,6 +99,7 @@ CALIBRATION_SAMPLES = 200  # images from train split used for INT8 calibration
 # ─────────────────────────────────────────────
 ENVIRONMENT          = os.getenv("ENVIRONMENT", "development").lower()
 MAX_UPLOAD_SIZE_MB   = 10
+MAX_IMAGE_PIXELS     = 40_000_000
 ALLOWED_EXTENSIONS   = {".jpg", ".jpeg", ".png", ".webp"}
 ALLOWED_MIME_TYPES   = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 _raw_cors            = os.getenv(
@@ -124,10 +127,33 @@ DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DEFAULT_SQLITE_PATH}")
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-_env_jwt_secret = os.getenv("JWT_SECRET_KEY")
-if ENVIRONMENT == "production" and not _env_jwt_secret:
-    raise RuntimeError("JWT_SECRET_KEY environment variable must be set in production.")
-JWT_SECRET_KEY = _env_jwt_secret or "ecoscan-dev-only-secret-key-do-not-use-in-prod-2026"
+def resolve_jwt_secret(secret: str | None, environment: str) -> str:
+    """Require a strong configured signing key; use an ephemeral key only in development."""
+    configured_secret = (secret or "").strip()
+    if not configured_secret:
+        if environment == "production":
+            raise RuntimeError("JWT_SECRET_KEY must be configured in production.")
+        warnings.warn(
+            "JWT_SECRET_KEY is unset; using a temporary development key. "
+            "Tokens will be invalidated when the server restarts.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return secrets.token_urlsafe(48)
+
+    lowered_secret = configured_secret.lower()
+    placeholders = ("replace-with", "change-me", "your-secret", "placeholder")
+    if len(configured_secret.encode("utf-8")) < 32 or any(
+        marker in lowered_secret for marker in placeholders
+    ):
+        raise RuntimeError(
+            "JWT_SECRET_KEY must be a non-placeholder value of at least 32 bytes. "
+            "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+        )
+    return configured_secret
+
+
+JWT_SECRET_KEY = resolve_jwt_secret(os.getenv("JWT_SECRET_KEY"), ENVIRONMENT)
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", str(60 * 24)))
 

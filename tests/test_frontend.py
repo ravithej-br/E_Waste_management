@@ -13,6 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.ai.classifier import get_ai_classifier
+import backend.geo_service as geo_service
 from backend.geo_service import load_recyclers_db, get_nearest_centers
 
 
@@ -41,26 +42,44 @@ def test_frontend_engine_prediction():
         assert res["requires_manual_selection"] is True
 
 
-def test_recyclers_database_loading():
-    """Verify Bengaluru recyclers database loads properly for frontend display."""
+def test_recyclers_database_is_explicitly_unverified():
+    """Keep legacy recycler records out of user-facing results until verified."""
     db = load_recyclers_db()
     centers = db.get("centers", [])
     assert len(centers) >= 8
     for c in centers:
-        assert "name" in c
-        assert "coordinates" in c
-        assert "lat" in c["coordinates"]
-        assert "lon" in c["coordinates"]
-        assert "phone" in c
-        assert "kspcb_auth_no" in c
-        # Verify enriched fields are present
-        assert "opening_hours" in c
-        assert "disposal_instructions" in c
+        assert c["verification_status"] == "unverified"
+    assert "not been independently verified" in db["_disclaimer"]
 
 
-def test_nearest_centers_distance_sorting():
-    """Verify proximity ranking calculation for frontend maps."""
+def test_nearest_centers_excludes_unverified_records():
     ranked = get_nearest_centers(user_lat=12.9716, user_lon=77.5946, limit=5)
-    assert len(ranked) == 5
-    for i in range(len(ranked) - 1):
-        assert ranked[i]["distance_km"] <= ranked[i + 1]["distance_km"]
+    assert ranked == []
+
+
+def test_nearest_centers_rank_verified_records_by_distance(monkeypatch):
+    monkeypatch.setattr(
+        geo_service,
+        "_CENTERS",
+        [
+            {
+                "id": "far",
+                "name": "Far test record",
+                "coordinates": {"lat": 1.0, "lon": 1.0},
+                "categories_accepted": ["battery"],
+                "verification_status": "verified",
+            },
+            {
+                "id": "near",
+                "name": "Near test record",
+                "coordinates": {"lat": 0.1, "lon": 0.1},
+                "categories_accepted": ["battery"],
+                "verification_status": "verified",
+            },
+        ],
+    )
+
+    ranked = get_nearest_centers(user_lat=0, user_lon=0, class_name="battery", limit=2)
+
+    assert [center["id"] for center in ranked] == ["near", "far"]
+    assert ranked[0]["distance_km"] < ranked[1]["distance_km"]

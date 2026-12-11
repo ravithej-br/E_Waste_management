@@ -6,7 +6,7 @@ Geographic Recycler Lookup & Responsible Geocoding Service.
 Combines:
   1. Offline-first Bengaluru PIN & locality centroid lookup.
   2. OpenStreetMap (OSM) Nominatim API with strict rate-limiting (<= 1 req/sec) & 1-hr TTL cache.
-  3. Authoritative Bengaluru Recycler Fallback Database (KSPCB & CPCB reference).
+  3. Optional Bengaluru recycler reference data, shown only after verification.
   4. Proximity ranking via Haversine great-circle distance.
 """
 
@@ -194,12 +194,14 @@ def get_nearest_centers(
     class_name: Optional[str] = None,
     limit: int = 3,
 ) -> list[dict]:
-    """Finds and ranks the closest reference recycling facilities in Bengaluru."""
+    """Finds and ranks only independently verified recycler reference records."""
     lat = user_lat if user_lat is not None else DEFAULT_BLR_LAT
     lon = user_lon if user_lon is not None else DEFAULT_BLR_LON
 
     ranked = []
     for center in _CENTERS:
+        if center.get("verification_status") != "verified":
+            continue
         if class_name and class_name != "other":
             accepted = center.get("categories_accepted", [])
             if class_name not in accepted:

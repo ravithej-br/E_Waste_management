@@ -7,22 +7,31 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [retryAction, setRetryAction] = useState(null);
   const panelRef = useRef(null);
   const navigate = useNavigate();
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = async (showLoading = false) => {
+    if (showLoading) setLoading(true);
+    setError(null);
+    setRetryAction(null);
     try {
       const { data } = await notificationsAPI.list({ limit: 15 });
       setItems(data.notifications || []);
       setUnread(data.unread_count || 0);
-    } catch {
-      // silent ignore on transient errors
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Unable to load notifications. Please try again.');
+      setRetryAction(() => () => fetchNotifications(true));
+    } finally {
+      if (showLoading) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchNotifications();
-    const timer = setInterval(fetchNotifications, 30000);
+    fetchNotifications(true);
+    const timer = setInterval(() => fetchNotifications(), 30000);
     return () => clearInterval(timer);
   }, []);
 
@@ -43,10 +52,13 @@ export default function NotificationBell() {
         setUnread((u) => Math.max(0, u - 1));
         setItems((prev) => prev.map((x) => (x.id === notif.id ? { ...x, is_read: true } : x)));
       }
+      setError(null);
+      setRetryAction(null);
       setOpen(false);
       if (notif.link) navigate(notif.link);
-    } catch {
-      setOpen(false);
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Unable to update this notification. Please try again.');
+      setRetryAction(() => () => handleMarkRead(notif));
     }
   };
 
@@ -55,8 +67,11 @@ export default function NotificationBell() {
       await notificationsAPI.markAllRead();
       setUnread(0);
       setItems((prev) => prev.map((x) => ({ ...x, is_read: true })));
-    } catch {
-      // ignore
+      setError(null);
+      setRetryAction(null);
+    } catch (requestError) {
+      setError(requestError.response?.data?.detail || 'Unable to mark notifications as read. Please try again.');
+      setRetryAction(() => handleMarkAll);
     }
   };
 
@@ -66,7 +81,7 @@ export default function NotificationBell() {
         type="button"
         onClick={() => {
           setOpen((v) => !v);
-          if (!open) fetchNotifications();
+          if (!open) fetchNotifications(true);
         }}
         className="relative p-2 rounded-xl text-slate-600 hover:text-forest-900 hover:bg-slate-100 transition-colors"
         aria-label="Notifications"
@@ -94,8 +109,22 @@ export default function NotificationBell() {
               </button>
             )}
           </div>
+          {error && (
+            <div role="alert" aria-live="polite" className="flex items-center justify-between gap-3 border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-800">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => retryAction?.()}
+                className="shrink-0 font-semibold underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-            {items.length === 0 ? (
+            {loading && items.length === 0 ? (
+              <p className="p-6 text-center text-sm text-slate-500">Loading notifications…</p>
+            ) : items.length === 0 ? (
               <p className="p-6 text-center text-sm text-slate-500">No notifications yet.</p>
             ) : (
               items.map((n) => (

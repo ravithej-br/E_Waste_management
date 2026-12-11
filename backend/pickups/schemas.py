@@ -5,9 +5,9 @@ Pydantic v2 schemas for E-Waste Pickup Requests, Scheduling, Status Transitions,
 Audit Trail Events, and Privacy Masking.
 """
 
-from datetime import datetime
+from datetime import date, datetime, timezone
 from typing import Optional, List
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
 class PickupCreateRequest(BaseModel):
@@ -17,7 +17,7 @@ class PickupCreateRequest(BaseModel):
     quantity_count: int = Field(1, ge=1, le=10000, description="Numeric unit count for analytics")
     approx_weight_kg: Optional[float] = Field(None, ge=0.01, le=5000.0, description="Approximate weight in kg")
     locality: str = Field(..., min_length=2, max_length=128, description="Public neighbourhood/locality")
-    pin_code: str = Field(..., min_length=6, max_length=6, description="6-digit postal code")
+    pin_code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$", description="6-digit postal code")
     address_line: str = Field(..., min_length=5, description="Full street/flat address (private until accepted)")
     contact_phone: str = Field(..., min_length=7, max_length=32, description="Contact phone (private until accepted)")
     latitude: Optional[float] = Field(None, ge=-90.0, le=90.0)
@@ -33,11 +33,34 @@ class PickupCreateRequest(BaseModel):
     photo_filename: Optional[str] = Field(None, max_length=255)
     notes: Optional[str] = Field(None, description="Optional special handling notes")
 
+    @field_validator("preferred_date")
+    @classmethod
+    def validate_preferred_date(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        try:
+            preferred_date = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("preferred_date must be a valid YYYY-MM-DD date.") from exc
+        if preferred_date < datetime.now(timezone.utc).date():
+            raise ValueError("preferred_date cannot be in the past.")
+        return preferred_date.isoformat()
+
 
 class PickupScheduleRequest(BaseModel):
     """Organization input payload to confirm a collection appointment."""
     scheduled_date: datetime = Field(..., description="Agreed pickup date and time")
     notes: Optional[str] = Field(None, max_length=500, description="Coordination or vehicle arrival notes")
+
+    @field_validator("scheduled_date")
+    @classmethod
+    def validate_scheduled_date(cls, value: datetime) -> datetime:
+        scheduled_date = value
+        if scheduled_date.tzinfo is None:
+            scheduled_date = scheduled_date.replace(tzinfo=timezone.utc)
+        if scheduled_date <= datetime.now(timezone.utc):
+            raise ValueError("scheduled_date must be in the future.")
+        return scheduled_date
 
 
 class PickupActionRequest(BaseModel):

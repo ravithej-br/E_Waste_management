@@ -1,12 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, Eye, EyeOff, KeyRound, Leaf, LoaderCircle, LockKeyhole, LogIn } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Leaf, LoaderCircle, LockKeyhole, LogIn } from 'lucide-react';
 import { useAuth, getDashboardPathForRole } from '../../context/AuthContext';
-
-const DEMO_ADMIN = {
-  email: 'admin@ecoscan.org',
-  password: 'AdminPassword@123',
-};
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -30,12 +25,6 @@ export default function LoginPage() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const fillAdmin = () => {
-    setIdentifier(DEMO_ADMIN.email);
-    setPassword(DEMO_ADMIN.password);
-    setError(null);
   };
 
   return (
@@ -113,26 +102,11 @@ export default function LoginPage() {
       </section>
 
       <aside className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6">
-        <details>
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-slate-700">
-            <KeyRound className="h-4 w-4 text-emerald-700" />
-            Administrator demo access
-            <span className="ml-auto text-xs font-medium text-slate-500">Optional</span>
-          </summary>
-          <div className="mt-4 border-t border-slate-200 pt-4">
-            <p className="text-xs leading-5 text-slate-600">For administrator evaluation, prefill the existing demo account.</p>
-            <button
-              type="button"
-              onClick={fillAdmin}
-              className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-left transition hover:border-emerald-300 hover:bg-emerald-50/50"
-            >
-              <span className="block text-xs font-semibold text-slate-800">Fill administrator credentials</span>
-              <span className="mt-1 block font-mono text-xs text-slate-500">{DEMO_ADMIN.email}</span>
-              <span className="mt-1 block font-mono text-xs text-slate-500">{DEMO_ADMIN.password}</span>
-            </button>
-            <p className="mt-2 text-[11px] text-slate-500">Demo access is provided for administrator evaluation.</p>
-          </div>
-        </details>
+        <h2 className="text-sm font-semibold text-slate-800">Administrator access</h2>
+        <p className="mt-2 text-xs leading-5 text-slate-600">
+          Sign in with an administrator account provisioned for this installation. Administrator credentials are not
+          embedded in the application.
+        </p>
       </aside>
     </div>
   );
