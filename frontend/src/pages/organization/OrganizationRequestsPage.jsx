@@ -31,6 +31,7 @@ export default function OrganizationRequestsPage() {
   }, [load]);
 
   const handleAccept = async (id) => {
+    if (!window.confirm('Accept this pickup request?')) return;
     setActionId(id);
     setError(null);
     try {
@@ -46,6 +47,7 @@ export default function OrganizationRequestsPage() {
   const handleReject = async (id) => {
     const reason = window.prompt('Enter rejection reason (sent to the user):', 'Schedule capacity full for requested slot.');
     if (reason === null) return;
+    if (!window.confirm('Reject this pickup request?')) return;
     setActionId(id);
     setError(null);
     try {
@@ -61,17 +63,15 @@ export default function OrganizationRequestsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">Incoming & Active Pickup Requests</h1>
-        <p className="text-sm text-slate-600">
-          Accept requests within your licensed categories. Full address and contact phone unlock upon acceptance.
-        </p>
+        <h1 className="text-2xl font-bold text-slate-950">Pickup requests</h1>
+        <p className="text-sm text-slate-600">Review new requests and manage collections in progress.</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
         {[
-          { key: 'incoming', label: 'Incoming Queue' },
-          { key: 'active', label: 'Active Collections' },
-          { key: 'all', label: 'All Requests' },
+          { key: 'incoming', label: 'New' },
+          { key: 'active', label: 'Active' },
+          { key: 'history', label: 'Completed' },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -92,14 +92,18 @@ export default function OrganizationRequestsPage() {
 
       {loading ? (
         <LoadingSpinner message="Loading pickup requests..." />
-      ) : requests.length === 0 ? (
+      ) : (scope === 'history'
+        ? requests.filter((request) => ['COMPLETED', 'RECYCLED'].includes((request.canonical_status || request.status || '').toUpperCase()))
+        : requests).length === 0 ? (
         <EmptyState
           title="No pickup requests in this queue"
           description="Pending requests targeted to your organization or matching your accepted e-waste streams will appear here."
         />
       ) : (
         <div className="space-y-3">
-          {requests.map((r) => {
+          {(scope === 'history'
+            ? requests.filter((request) => ['COMPLETED', 'RECYCLED'].includes((request.canonical_status || request.status || '').toUpperCase()))
+            : requests).map((r) => {
             const st = (r.canonical_status || r.status || '').toUpperCase();
             const isPending = st === 'PENDING';
             return (

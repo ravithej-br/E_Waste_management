@@ -4,6 +4,7 @@ import {
   Camera,
   Upload,
   Sparkles,
+  ArrowRight,
   AlertTriangle,
   CheckCircle2,
   MapPin,
@@ -26,6 +27,7 @@ export default function ScannerPage() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  const [showGuidance, setShowGuidance] = useState(false);
   const [categories, setCategories] = useState(Object.keys(CATEGORY_LABELS));
   const [manualCategory, setManualCategory] = useState('');
   const [correcting, setCorrecting] = useState(false);
@@ -51,6 +53,12 @@ export default function ScannerPage() {
       stopCamera();
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -98,6 +106,7 @@ export default function ScannerPage() {
         setSelectedFile(file);
         setPreviewUrl(URL.createObjectURL(blob));
         setResult(null);
+        setShowGuidance(false);
         setCorrectionSaved(false);
         stopCamera();
       },
@@ -111,6 +120,7 @@ export default function ScannerPage() {
     if (!file) return;
     setError(null);
     setResult(null);
+    setShowGuidance(false);
     setCorrectionSaved(false);
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
@@ -123,6 +133,7 @@ export default function ScannerPage() {
     }
     setScanning(true);
     setError(null);
+    setShowGuidance(false);
     setCorrectionSaved(false);
     try {
       const formData = new FormData();
@@ -379,119 +390,111 @@ export default function ScannerPage() {
 
               {/* Top-3 Predictions */}
               {result.top_3?.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Top Candidate Probabilities
-                  </p>
-                  <div className="space-y-2">
-                    {result.top_3.map((cand) => {
-                      const pct = Math.round((cand.confidence || 0) * 100);
+                <details className="rounded-xl border border-slate-200 px-4 py-3">
+                  <summary className="cursor-pointer text-xs font-semibold text-slate-700">View other possible categories</summary>
+                  <div className="mt-3 space-y-2">
+                    {result.top_3.map((candidate) => {
+                      const percentage = Math.round((candidate.confidence || 0) * 100);
                       return (
-                        <div key={cand.label} className="flex items-center gap-3 text-xs">
-                          <span className="w-36 font-medium text-slate-700 truncate">
-                            {CATEGORY_ICONS[cand.label] || '📦'} {formatCategoryLabel(cand.label)}
+                        <div key={candidate.label} className="flex items-center gap-3 text-xs">
+                          <span className="w-36 truncate font-medium text-slate-700">
+                            {CATEGORY_ICONS[candidate.label] || '📦'} {formatCategoryLabel(candidate.label)}
                           </span>
-                          <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{ width: `${pct}%` }}
-                            />
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                            <div className="h-full rounded-full bg-emerald-500" style={{ width: `${percentage}%` }} />
                           </div>
-                          <span className="w-12 text-right font-mono font-semibold text-slate-700">
-                            {pct}%
-                          </span>
+                          <span className="w-12 text-right font-mono font-semibold text-slate-700">{percentage}%</span>
                         </div>
                       );
                     })}
                   </div>
-                </div>
+                </details>
               )}
 
               {/* Manual Correction Bar */}
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Edit3 className="w-3.5 h-3.5 text-emerald-700" />
-                    Manual Category Correction (Override AI Prediction)
-                  </label>
+              <details className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-800">
+                  <Edit3 className="mr-1.5 inline h-3.5 w-3.5 text-emerald-700" />
+                  Correct this category
+                </summary>
+                <div className="mt-3 space-y-2">
                   {correctionSaved && (
-                    <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Updated
+                    <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Category updated
                     </span>
                   )}
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <select
-                    value={manualCategory}
-                    onChange={(e) => setManualCategory(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
-                        {formatCategoryLabel(c)}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={correcting}
-                    onClick={handleManualCorrection}
-                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-                  >
-                    {correcting ? 'Saving...' : 'Confirm / Correct Category'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Disposal Guidance */}
-              <div className="space-y-3">
-                <h3 className="text-sm font-bold text-slate-900">Safe Handling & Disposal Guidance</h3>
-                {Array.isArray(result.guidance) && result.guidance.length > 0 && (
-                  <ul className="space-y-1.5 text-sm text-slate-700 list-disc pl-5">
-                    {result.guidance.map((step) => (
-                      <li key={step}>{step}</li>
-                    ))}
-                  </ul>
-                )}
-                {guidanceObj.extra_care_notes && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900">
-                    <strong>Critical Safety Note:</strong> {guidanceObj.extra_care_notes}
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <select
+                      value={manualCategory}
+                      onChange={(e) => setManualCategory(e.target.value)}
+                      className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {categories.map((category) => (
+                        <option key={category} value={category}>{formatCategoryLabel(category)}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={correcting}
+                      onClick={handleManualCorrection}
+                      className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                    >
+                      {correcting ? 'Saving…' : 'Save correction'}
+                    </button>
                   </div>
-                )}
-                {guidanceObj.disclaimer && (
-                  <p className="text-[11px] text-slate-500">{guidanceObj.disclaimer}</p>
-                )}
-              </div>
+                </div>
+              </details>
 
-              {/* Next Steps CTAs */}
-              <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row gap-3">
+              {!showGuidance ? (
                 <button
                   type="button"
-                  onClick={() => navigate(`/user/recyclers?category=${encodeURIComponent(result.category)}`)}
-                  className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-forest-900 text-forest-900 hover:bg-emerald-50 font-semibold text-sm"
+                  onClick={() => setShowGuidance(true)}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-forest-900 px-4 py-3 text-sm font-semibold text-white hover:bg-forest-800"
                 >
-                  <MapPin className="w-4 h-4" />
-                  Find Nearby Recyclers
+                  Continue to Disposal <ArrowRight className="h-4 w-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate('/user/pickups/new', {
-                      state: {
-                        category: result.category,
-                        hazardLevel: result.hazard_level,
-                        scanId: result.scan_id,
-                        photoFilename: result.photo_filename,
-                        photoConsent: Boolean(result.photo_filename),
-                      },
-                    })
-                  }
-                  className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm"
-                >
-                  <PackagePlus className="w-4 h-4" />
-                  Request Doorstep Pickup
-                </button>
-              </div>
+              ) : (
+                <>
+                  <section className="space-y-3 rounded-xl border border-emerald-100 bg-[#f6faf6] p-4">
+                    <h3 className="text-sm font-bold text-slate-900">Safe handling & disposal</h3>
+                    {Array.isArray(result.guidance) && result.guidance.length > 0 && (
+                      <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-700">
+                        {result.guidance.map((step) => <li key={step}>{step}</li>)}
+                      </ul>
+                    )}
+                    {guidanceObj.extra_care_notes && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                        <strong>Critical safety note:</strong> {guidanceObj.extra_care_notes}
+                      </div>
+                    )}
+                    {guidanceObj.disclaimer && <p className="text-[11px] text-slate-500">{guidanceObj.disclaimer}</p>}
+                  </section>
+                  <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/user/recyclers?category=${encodeURIComponent(result.category)}`)}
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-forest-900 px-4 py-3 text-sm font-semibold text-forest-900 hover:bg-emerald-50"
+                    >
+                      <MapPin className="h-4 w-4" /> Find nearby recyclers
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/user/pickups/new', {
+                        state: {
+                          category: result.category,
+                          hazardLevel: result.hazard_level,
+                          scanId: result.scan_id,
+                          photoFilename: result.photo_filename,
+                          photoConsent: Boolean(result.photo_filename),
+                        },
+                      })}
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
+                    >
+                      <PackagePlus className="h-4 w-4" /> Request pickup
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

@@ -162,7 +162,12 @@ function OrganizationsView({ organizations, filter, setFilter, refresh, setNotic
     if (status === 'rejected' || status === 'suspended') {
       rejection_reason = window.prompt(`Reason for ${status} this organization:`, org.rejection_reason || '');
       if (rejection_reason === null) return;
+      if (!rejection_reason.trim()) {
+        setError('A reason is required to reject or suspend an organization.');
+        return;
+      }
     }
+    if (!window.confirm(`Mark ${org.company_name} as ${status}?`)) return;
     setBusyId(org.id);
     setError(null);
     try {
