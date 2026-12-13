@@ -10,6 +10,7 @@ Core business logic and state machine engine for E-Waste Pickup Requests:
   6. Immutable event logging and cross-role notification dispatch.
 """
 
+import json
 import re
 import uuid
 from datetime import datetime, timezone
@@ -43,6 +44,8 @@ from backend.pickups.schemas import (
 from backend.pickups.geo_lookup import calculate_haversine_distance, lookup_pin_coordinates
 from backend.photo_store import delete_staged_photo
 from backend.auth.dependencies import is_organization_role
+
+DISPATCH_OFFER_TTL_HOURS = 2
 
 DEFAULT_HAZARDS = {
     "battery": "CRITICAL",
@@ -88,6 +91,8 @@ def organization_pickup_distance(
         request.status != PickupStatus.REQUESTED.value
         or request.vendor_id is not None
     ):
+        return None
+    if request.dispatch_order_json is not None and request.preferred_organization_id != profile.id:
         return None
     if request.preferred_organization_id not in (None, profile.id):
         return None
@@ -272,17 +277,23 @@ def create_pickup_request(
             db.query(VendorProfile)
             .join(User, VendorProfile.user_id == User.id)
             .filter(
-                VendorProfile.approval_status
-                == VendorStatus.APPROVED.value,
+                VendorProfile.approval_status == VendorStatus.APPROVED.value,
                 User.is_active.is_(True),
             )
             .all()
         )
-        eligible_orgs = [
-            profile
-            for profile in profiles
-            if organization_pickup_distance(request, profile) is not None
-        ]
+        ranked = []
+        for profile in profiles:
+            distance = organization_pickup_distance(request, profile)
+            if distance is not None:
+                ranked.append((distance, profile))
+        ranked.sort(key=lambda item: (item[0], item[1].id))
+        eligible_orgs = [profile for _, profile in ranked]
+
+    request.dispatch_order_json = json.dumps([org.id for org in eligible_orgs])
+    request.dispatch_index = 0
+    request.preferred_organization_id = eligible_orgs[0].id if eligible_orgs else None
+    request.dispatch_expires_at = utcnow() + __import__('datetime').timedelta(hours=DISPATCH_OFFER_TTL_HOURS) if eligible_orgs else None
 
     db.add(
         Notification(
@@ -294,8 +305,8 @@ def create_pickup_request(
                     f" Sent to {target_org.company_name}."
                     if target_org
                     else (
-                        f" {len(eligible_orgs)} eligible verified "
-                        "organization(s) were notified."
+                        f" Your request is being offered to the nearest of "
+                        f"{len(eligible_orgs)} eligible verified recycler(s) first."
                         if eligible_orgs
                         else (
                             " No verified organization currently matches "
@@ -308,23 +319,57 @@ def create_pickup_request(
         )
     )
 
-    for org in eligible_orgs:
-        db.add(
-            Notification(
-                user_id=org.user_id,
-                title="New Pickup Request",
-                message=(
-                    f"New {category_slug} pickup request ({tracking_id}) "
-                    f"in {payload.locality} ({payload.pin_code})."
-                ),
-                link=f"/organization/requests/{request.id}",
-            )
-        )
+    if eligible_orgs:
+        first_org = eligible_orgs[0]
+        db.add(Notification(
+            user_id=first_org.user_id,
+            title="New Pickup Request",
+            message=f"New {category_slug} pickup request ({tracking_id}) in {payload.locality} ({payload.pin_code}). You have {DISPATCH_OFFER_TTL_HOURS} hours to accept or decline.",
+            link=f"/organization/requests/{request.id}",
+        ))
 
     db.commit()
     db.refresh(request)
     return request
 
+
+def _dispatch_queue(request: PickupRequest) -> list[int]:
+    try:
+        return [int(value) for value in json.loads(request.dispatch_order_json or '[]')]
+    except (TypeError, ValueError):
+        return []
+
+
+def advance_pickup_dispatch(db: Session, request: PickupRequest, reason: str, actor_id: Optional[int] = None) -> PickupRequest:
+    """Offer a pending request to the next nearest recycler in its persisted queue."""
+    queue = _dispatch_queue(request)
+    next_index = (request.dispatch_index or 0) + 1
+    previous_org = request.preferred_organization
+    request.dispatch_index = next_index
+    request.dispatch_expires_at = None
+    request.updated_at = utcnow()
+    next_org = db.query(VendorProfile).filter(VendorProfile.id == queue[next_index]).first() if next_index < len(queue) else None
+    if next_org and next_org.approval_status == VendorStatus.APPROVED.value and next_org.user and next_org.user.is_active:
+        request.preferred_organization_id = next_org.id
+        request.dispatch_expires_at = utcnow() + __import__('datetime').timedelta(hours=DISPATCH_OFFER_TTL_HOURS)
+        db.add(Notification(user_id=next_org.user_id, title='New Pickup Request', message=f'New {request.item_category} pickup request ({request.tracking_id}) in {request.locality} ({request.pin_code}). You have {DISPATCH_OFFER_TTL_HOURS} hours to accept or decline.', link=f'/organization/requests/{request.id}'))
+        db.add(Notification(user_id=request.user_id, title='Finding Your Next Recycler', message=f'{previous_org.company_name if previous_org else "The previous recycler"} could not accept request {request.tracking_id}. It has been offered to the next nearest verified recycler.', link=f'/user/pickups/{request.id}'))
+    else:
+        request.preferred_organization_id = None
+        request.rejection_reason = 'No eligible recycler accepted this request. It remains open for administrator review.'
+        db.add(Notification(user_id=request.user_id, title='No Recycler Available Yet', message=f'No eligible recycler accepted request {request.tracking_id}. Please contact support for assistance.', link=f'/user/pickups/{request.id}'))
+    db.add(RequestEvent(request_id=request.id, actor_id=actor_id or request.user_id, previous_status=PickupStatus.REQUESTED.value, new_status=PickupStatus.REQUESTED.value, notes=f'Dispatch advanced: {reason}'))
+    db.commit()
+    db.refresh(request)
+    return request
+
+
+def advance_expired_pickup_dispatches(db: Session) -> int:
+    """Advance expired offers; called by the application worker and queue reads."""
+    expired = db.query(PickupRequest).filter(PickupRequest.status == PickupStatus.REQUESTED.value, PickupRequest.vendor_id.is_(None), PickupRequest.dispatch_order_json.isnot(None), PickupRequest.dispatch_expires_at.isnot(None), PickupRequest.dispatch_expires_at <= utcnow()).all()
+    for request in expired:
+        advance_pickup_dispatch(db, request, 'Offer response window expired.')
+    return len(expired)
 
 def accept_pickup_request_atomically(
     db: Session,
@@ -367,6 +412,7 @@ def accept_pickup_request_atomically(
         .values(
             vendor_id=vendor_user.id,
             status=PickupStatus.ACCEPTED.value,
+            dispatch_expires_at=None,
             updated_at=now,
         )
     )
@@ -432,8 +478,11 @@ def reject_pickup_request(
             detail=f"Cannot reject request in '{req.status}' state.",
         )
 
-    prev_status = req.status
     reason = (payload.rejection_reason or payload.notes or "Organization unavailable for this collection slot.").strip()
+    if req.dispatch_order_json is not None and req.status == PickupStatus.REQUESTED.value and is_targeted_org:
+        return advance_pickup_dispatch(db, req, f"Offer declined by {actor_user.vendor_profile.company_name}: {reason}", actor_id=actor_user.id)
+
+    prev_status = req.status
     req.status = PickupStatus.DECLINED.value
     req.rejection_reason = reason
     if req.vendor_id is None and is_targeted_org:
