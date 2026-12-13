@@ -877,6 +877,7 @@ def serialize_pickup(
         completed_at=req.completed_at,
         created_at=req.created_at,
         updated_at=req.updated_at,
+        dispatch_expires_at=req.dispatch_expires_at,
         distance_km=distance_km,
         events=event_list if can_view_private else [],
         status_history=event_list if can_view_private else [],
