@@ -44,7 +44,7 @@ export default function UserDashboard() {
           <h1 className="text-2xl font-bold text-slate-950">
             Welcome back, {user?.full_name?.split(' ')[0] || 'there'}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">Give your electronics a responsible next step.</p>
+          <p className="mt-1 text-sm text-slate-600">Your next step towards a cleaner, greener tomorrow.</p>
         </div>
         <div className="flex flex-wrap gap-2.5">
           <Link to="/user/scanner" className="inline-flex items-center gap-2 rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-forest-800">
@@ -61,14 +61,14 @@ export default function UserDashboard() {
       <section aria-label="Pickup summary" className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
-            <span>Active Pickups</span><Clock className="h-4 w-4 text-amber-600" />
+            <span>Active Collections</span><Clock className="h-4 w-4 text-amber-600" />
           </div>
           <p className="mt-2 text-3xl font-bold text-slate-950">{summary?.pending_requests ?? 0}</p>
           <p className="mt-1 text-xs text-slate-500">Requests currently in progress</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
-            <span>Completed Pickups</span><CheckCircle2 className="h-4 w-4 text-emerald-700" />
+            <span>Completed Collections</span><CheckCircle2 className="h-4 w-4 text-emerald-700" />
           </div>
           <p className="mt-2 text-3xl font-bold text-slate-950">{summary?.completed_pickups ?? 0}</p>
           <p className="mt-1 text-xs text-slate-500">Items responsibly processed</p>
@@ -77,7 +77,7 @@ export default function UserDashboard() {
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-bold text-slate-950">Recent requests</h2>
+          <h2 className="font-bold text-slate-950">Recent collection activity</h2>
           <Link to="/user/pickups" className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline">
             View all <ArrowRight className="h-3.5 w-3.5" />
           </Link>
