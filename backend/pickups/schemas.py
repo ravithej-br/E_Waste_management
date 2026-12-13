@@ -130,7 +130,6 @@ class PickupResponse(BaseModel):
     completed_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    dispatch_expires_at: Optional[datetime] = None
     distance_km: Optional[float] = None
     events: Optional[List[RequestEventOut]] = None
     status_history: Optional[List[RequestEventOut]] = None
