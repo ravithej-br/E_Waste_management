@@ -61,14 +61,14 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto grid min-h-[calc(100vh-9rem)] max-w-5xl items-center gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1fr_0.8fr] lg:px-8">
-      <section className="mx-auto w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <div className="mx-auto grid min-h-[calc(100vh-9rem)] max-w-6xl items-center gap-8 px-4 py-10 lg:grid-cols-[1fr_0.85fr] sm:px-6 lg:grid-cols-[1fr_0.8fr] lg:px-8">
+      <section className="mx-auto w-full max-w-md eco-glass eco-reveal rounded-[2rem] p-6 sm:p-9">
         <div className="mb-7">
           <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800">
             <Leaf className="h-5 w-5" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Welcome back to EcoScan</h1>
-          <p className="mt-1.5 text-sm text-slate-600">Sign in to continue to your account.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Welcome back</h1>
+          <p className="mt-1.5 text-sm text-slate-600">Sign in to your EcoScan account and continue your recycling journey.</p>
         </div>
 
         {error && (
@@ -130,12 +130,12 @@ export default function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-sm text-slate-600">
-          New to EcoScan? <Link to="/register" className="font-semibold text-emerald-800 hover:underline">Create an account</Link>
+          Don’t have an account? <Link to="/register" className="font-semibold text-emerald-800 hover:underline">Create account</Link>
         </p>
       </section>
 
-      <aside className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6">
-        <h2 className="text-sm font-semibold text-slate-800">Administrator access</h2>
+      <aside className="mx-auto w-full max-w-md eco-glass eco-float rounded-[2rem] p-6 sm:p-8">
+        <h2 className="text-sm font-semibold text-slate-800">A cleaner planet starts with you</h2>
         <p className="mt-2 text-xs leading-5 text-slate-600">
           Sign in with an administrator account provisioned for this installation. Administrator credentials are not
           embedded in the application.

@@ -72,3 +72,69 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* Eco Glass design system */
+:root {
+  --eco-forest: #075b3b;
+  --eco-leaf: #16a34a;
+  --eco-mint: #e8f8ee;
+  --eco-ink: #10251b;
+  --eco-muted: #60736a;
+  --eco-glass: rgba(255, 255, 255, 0.68);
+}
+body {
+  background:
+    radial-gradient(circle at 8% 8%, rgba(187, 247, 208, 0.42), transparent 28rem),
+    radial-gradient(circle at 92% 18%, rgba(186, 230, 253, 0.34), transparent 30rem),
+    #f5faf6;
+  color: var(--eco-ink);
+}
+.eco-glass {
+  background: var(--eco-glass);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 18px 55px rgba(17, 75, 48, 0.09), inset 0 1px rgba(255,255,255,.9);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.eco-glass-nav {
+  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid rgba(255,255,255,.86);
+  box-shadow: 0 8px 28px rgba(17,75,48,.07);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+.eco-gradient {
+  background: linear-gradient(135deg, #0b6b43 0%, #16a34a 58%, #7bcf77 100%);
+}
+.eco-soft-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(44px);
+  pointer-events: none;
+}
+.eco-float {
+  animation: ecoFloat 7s ease-in-out infinite;
+}
+@keyframes ecoFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-9px); }
+}
+.eco-reveal {
+  animation: ecoReveal .55s cubic-bezier(.2,.7,.2,1) both;
+}
+@keyframes ecoReveal {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.eco-interactive {
+  transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease, background-color .22s ease;
+}
+.eco-interactive:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 38px rgba(17,75,48,.11);
+}
+@media (prefers-reduced-motion: reduce) {
+  .eco-float, .eco-reveal { animation: none !important; }
+  .eco-interactive { transition: none !important; }
+}

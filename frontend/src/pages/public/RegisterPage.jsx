@@ -165,11 +165,11 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+      <section className="eco-glass eco-reveal rounded-[2rem] p-6 sm:p-9">
         <header className="mb-6">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Create your EcoScan account</h1>
-          <p className="mt-1 text-sm text-slate-600">Choose an account type to get started.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950">Join the EcoScan community</h1>
+          <p className="mt-1 text-sm text-slate-600">Choose how you want to use EcoScan.</p>
         </header>
 
         <div className="mb-6 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1.5">
@@ -397,7 +397,7 @@ export default function RegisterPage() {
         </form>
 
         <p className="mt-6 text-center text-sm text-slate-600">
-          Already registered? <Link to="/login" className="font-semibold text-emerald-800 hover:underline">Sign in</Link>
+          Already have an account? <Link to="/login" className="font-semibold text-emerald-800 hover:underline">Sign in</Link>
         </p>
       </section>
     </div>

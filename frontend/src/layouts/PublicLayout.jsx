@@ -10,13 +10,13 @@ export default function PublicLayout() {
   const navItems = [
     { to: '/', label: 'Home' },
     { to: '/how-it-works', label: 'How It Works' },
-    { to: '/categories', label: 'E-Waste Categories' },
-    { to: '/about', label: 'About Project' },
+    { to: '/categories', label: 'Categories' },
+    { to: '/about', label: 'About' },
   ];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f7f9f7]">
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 text-slate-900 shadow-sm backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-slate-200 eco-glass-nav text-slate-900 shadow-sm backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-900">

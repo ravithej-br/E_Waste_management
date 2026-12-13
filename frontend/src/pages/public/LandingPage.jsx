@@ -24,15 +24,15 @@ export default function LandingPage() {
   const scanPath = isAuthenticated ? '/user/scanner' : '/login';
 
   return (
-    <div className="bg-white">
-      <section className="relative overflow-hidden bg-[#f3f8f3]">
+    <div className="bg-transparent">
+      <section className="relative isolate overflow-hidden bg-gradient-to-br from-[#e8f8ee] via-[#f7fcf8] to-[#e8f5ff]">
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-2 lg:px-8 lg:py-24">
           <div className="relative z-10">
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800">
+            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/80 bg-white/70 px-3 py-1.5 shadow-sm backdrop-blur-xl text-xs font-semibold text-emerald-800">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               A better way to recycle electronics
             </p>
-            <h1 className="max-w-2xl text-4xl font-bold leading-tight tracking-tight text-slate-950 sm:text-5xl lg:text-6xl">
+            <h1 className="max-w-2xl eco-reveal text-4xl font-bold leading-tight tracking-tight text-slate-950 sm:text-5xl lg:text-6xl">
               Give E-Waste a Responsible Second Life.
             </h1>
             <p className="mt-5 max-w-xl text-base leading-7 text-slate-600 sm:text-lg">
@@ -65,7 +65,7 @@ export default function LandingPage() {
           <div className="relative mx-auto w-full max-w-xl" aria-label="Illustration of responsible e-waste recycling">
             <div className="absolute -left-8 top-12 h-32 w-32 rounded-full bg-emerald-200/60 blur-2xl" />
             <div className="absolute -right-4 bottom-8 h-40 w-40 rounded-full bg-lime-200/70 blur-2xl" />
-            <div className="relative rounded-[2rem] border border-emerald-100 bg-white p-5 shadow-xl shadow-emerald-950/5 sm:p-8">
+            <div className="relative eco-glass eco-float rounded-[2rem] p-5 sm:p-8">
               <div className="flex items-center justify-between border-b border-slate-100 pb-5">
                 <div>
                   <p className="text-sm font-bold text-slate-900">Your next item, responsibly handled</p>
@@ -76,14 +76,14 @@ export default function LandingPage() {
                 </div>
               </div>
               <div className="relative my-7 grid grid-cols-3 items-center gap-3">
-                <div className="flex h-28 flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50 text-slate-600">
+                <div className="flex h-28 flex-col items-center justify-center rounded-2xl border border-white/80 bg-white/60 text-slate-600">
                   <BatteryCharging className="h-8 w-8 text-emerald-700" />
                   <span className="mt-2 text-xs font-semibold">Old device</span>
                 </div>
                 <div className="flex items-center justify-center text-emerald-600">
                   <ArrowRight className="h-5 w-5" />
                 </div>
-                <div className="flex h-28 flex-col items-center justify-center rounded-2xl bg-emerald-50 text-emerald-900">
+                <div className="flex h-28 flex-col items-center justify-center rounded-2xl bg-emerald-100/70 text-emerald-900">
                   <Recycle className="h-8 w-8" />
                   <span className="mt-2 text-xs font-semibold">Reuse & recycle</span>
                 </div>
@@ -111,7 +111,7 @@ export default function LandingPage() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map(({ icon: Icon, title, description }, index) => (
-              <article key={title} className="rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md">
+              <article key={title} className="eco-glass eco-interactive rounded-2xl p-5">
                 <div className="flex items-center justify-between">
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800">
                     <Icon className="h-5 w-5" />
