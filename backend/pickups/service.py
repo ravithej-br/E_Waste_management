@@ -13,7 +13,7 @@ Core business logic and state machine engine for E-Waste Pickup Requests:
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -296,7 +296,7 @@ def create_pickup_request(
     request.dispatch_order_json = json.dumps([org.id for org in eligible_orgs])
     request.dispatch_index = 0
     request.preferred_organization_id = eligible_orgs[0].id if eligible_orgs else None
-    request.dispatch_expires_at = utcnow() + __import__('datetime').timedelta(hours=DISPATCH_OFFER_TTL_HOURS) if eligible_orgs else None
+    request.dispatch_expires_at = utcnow() + timedelta(hours=DISPATCH_OFFER_TTL_HOURS) if eligible_orgs else None
 
     db.add(
         Notification(
