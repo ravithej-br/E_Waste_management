@@ -401,6 +401,16 @@ def accept_pickup_request_atomically(
         )
 
     profile = vendor_user.vendor_profile
+    if existing.dispatch_order_json is not None and existing.dispatch_expires_at is not None:
+        expiry = existing.dispatch_expires_at
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        if expiry <= utcnow():
+            advance_pickup_dispatch(db, existing, "Offer expired before acceptance.")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This recycler offer has expired and has been forwarded to the next eligible organization.",
+            )
     if profile is None or profile.approval_status != VendorStatus.APPROVED.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
