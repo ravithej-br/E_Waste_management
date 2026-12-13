@@ -39,10 +39,10 @@ export default function OrganizationDashboard() {
     (stats.picked_up_requests || 0);
 
   const cards = [
-    { title: 'New requests', value: (stats.pending_direct_requests || 0) + (stats.open_pool_available || 0), icon: Inbox },
-    { title: 'Accepted requests', value: stats.accepted_requests || 0, icon: CheckCircle2 },
-    { title: 'Scheduled collections', value: stats.scheduled_requests || 0, icon: CalendarClock },
-    { title: 'Completed collections', value: stats.completed_collections || 0, icon: Clock },
+    { title: 'New collection requests', value: (stats.pending_direct_requests || 0) + (stats.open_pool_available || 0), icon: Inbox },
+    { title: 'Accepted collections', value: stats.accepted_requests || 0, icon: CheckCircle2 },
+    { title: 'Scheduled pickups', value: stats.scheduled_requests || 0, icon: CalendarClock },
+    { title: 'Completed pickups', value: stats.completed_collections || 0, icon: Clock },
   ];
 
   return (
@@ -50,7 +50,7 @@ export default function OrganizationDashboard() {
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-950">{organization.company_name || 'Organization overview'}</h1>
+            <h1 className="text-2xl font-bold text-slate-950">{organization.company_name || 'Recycler Dashboard'}</h1>
             <VerificationBadge status={organization.approval_status} isDemoSample={organization.is_demo_sample} />
           </div>
           <p className="mt-1 text-sm text-slate-600">{organization.address || organization.city}</p>
@@ -79,7 +79,7 @@ export default function OrganizationDashboard() {
         </section>
       )}
 
-      <section aria-label="Collection summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Recycler performance" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map(({ title, value, icon: Icon }) => (
           <article key={title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between text-xs font-semibold uppercase text-slate-500">
