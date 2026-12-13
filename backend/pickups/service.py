@@ -280,6 +280,8 @@ def create_pickup_request(
         )
         .all()
     )
+    # Temporarily clear the preferred target while calculating the complete fallback queue.
+    request.preferred_organization_id = None
     ranked = []
     for profile in profiles:
         if target_org is not None and profile.id == target_org.id:
