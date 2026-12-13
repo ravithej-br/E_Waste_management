@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Activity,
+  ArrowRight,
   Building2,
   Check,
   CheckCircle2,
