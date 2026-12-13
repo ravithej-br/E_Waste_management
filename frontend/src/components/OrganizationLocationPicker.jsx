@@ -63,9 +63,10 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
           format: 'jsonv2',
           limit: '1',
           countrycodes: 'in',
+          'accept-language': 'en',
         });
         const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-          headers: { Accept: 'application/json' },
+          headers: { Accept: 'application/json', 'Accept-Language': 'en' },
           signal: controller.signal,
         });
         if (!response.ok) return;
@@ -74,9 +75,11 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
           const result = results[0];
           const next = [Number(result.lat), Number(result.lon)];
           setPosition(next);
-          setSelectedAddress(result.display_name || normalizedAddress);
+          const englishAddress = result.display_name || normalizedAddress;
+          setSelectedAddress(englishAddress);
           setMessage('');
-          onChangeRef.current({ latitude: next[0], longitude: next[1], address: normalizedAddress });
+          reverseAddressRef.current = englishAddress;
+          onChangeRef.current({ latitude: next[0], longitude: next[1], address: englishAddress });
         }
       } catch (error) {
         if (error.name !== 'AbortError') {
@@ -98,9 +101,10 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
         lon: String(lng),
         format: 'jsonv2',
         addressdetails: '1',
+        'accept-language': 'en',
       });
       const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', 'Accept-Language': 'en' },
       });
       if (!response.ok) return;
       const result = await response.json();
@@ -138,9 +142,10 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
         format: 'jsonv2',
         limit: '1',
         countrycodes: 'in',
+        'accept-language': 'en',
       });
       const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-        headers: { Accept: 'application/json' },
+        headers: { Accept: 'application/json', 'Accept-Language': 'en' },
       });
       if (!response.ok) throw new Error('Location search is temporarily unavailable.');
       const results = await response.json();
