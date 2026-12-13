@@ -296,6 +296,7 @@ def create_pickup_request(
     request.dispatch_order_json = json.dumps([org.id for org in eligible_orgs])
     request.dispatch_index = 0
     request.preferred_organization_id = eligible_orgs[0].id if eligible_orgs else None
+    request.preferred_organization = eligible_orgs[0] if eligible_orgs else None
     request.dispatch_expires_at = utcnow() + timedelta(hours=DISPATCH_OFFER_TTL_HOURS) if eligible_orgs else None
 
     db.add(
@@ -361,11 +362,13 @@ def advance_pickup_dispatch(db: Session, request: PickupRequest, reason: str, ac
         request.dispatch_index = next_index
     if next_org:
         request.preferred_organization_id = next_org.id
+        request.preferred_organization = next_org
         request.dispatch_expires_at = utcnow() + __import__('datetime').timedelta(hours=DISPATCH_OFFER_TTL_HOURS)
         db.add(Notification(user_id=next_org.user_id, title='New Pickup Request', message=f'New {request.item_category} pickup request ({request.tracking_id}) in {request.locality} ({request.pin_code}). You have {DISPATCH_OFFER_TTL_HOURS} hours to accept or decline.', link=f'/organization/requests/{request.id}'))
         db.add(Notification(user_id=request.user_id, title='Finding Your Next Recycler', message=f'{previous_org.company_name if previous_org else "The previous recycler"} could not accept request {request.tracking_id}. It has been offered to the next nearest verified recycler.', link=f'/user/pickups/{request.id}'))
     else:
         request.preferred_organization_id = None
+        request.preferred_organization = None
         request.dispatch_expires_at = None
         request.rejection_reason = 'No eligible recycler accepted this request. It remains open for administrator review.'
         db.add(Notification(user_id=request.user_id, title='No Recycler Available Yet', message=f'No eligible recycler accepted request {request.tracking_id}. Please contact support for assistance.', link=f'/user/pickups/{request.id}'))
