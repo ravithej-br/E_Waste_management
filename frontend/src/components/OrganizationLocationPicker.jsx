@@ -43,6 +43,8 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
   const [message, setMessage] = useState('');
   const [selectedAddress, setSelectedAddress] = useState('');
   const reverseAddressRef = useRef('');
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   // When the facility address is typed and the field loses focus, geocode it
   // and move the map marker to the matching place.
@@ -74,7 +76,7 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
           setPosition(next);
           setSelectedAddress(result.display_name || normalizedAddress);
           setMessage('');
-          onChange({ latitude: next[0], longitude: next[1], address: normalizedAddress });
+          onChangeRef.current({ latitude: next[0], longitude: next[1], address: normalizedAddress });
         }
       } catch (error) {
         if (error.name !== 'AbortError') {
@@ -87,7 +89,7 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [address, onChange]);
+  }, [address]);
 
   const reverseGeocode = async (lat, lng) => {
     try {
@@ -106,7 +108,7 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
       if (resolvedAddress) {
         reverseAddressRef.current = resolvedAddress;
         setSelectedAddress(resolvedAddress);
-        onChange({ latitude: Number(lat), longitude: Number(lng), address: resolvedAddress });
+        onChangeRef.current({ latitude: Number(lat), longitude: Number(lng), address: resolvedAddress });
       }
     } catch {
       // Coordinates are still saved even if reverse address lookup is unavailable.
@@ -118,7 +120,7 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
     setPosition(next);
     setSelectedAddress(resolvedAddress);
     setMessage('');
-    onChange({ latitude: next[0], longitude: next[1], address: resolvedAddress });
+    onChangeRef.current({ latitude: next[0], longitude: next[1], address: resolvedAddress });
     if (!resolvedAddress) reverseGeocode(next[0], next[1]);
   };
 
