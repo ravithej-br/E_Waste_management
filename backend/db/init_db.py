@@ -49,6 +49,9 @@ _COLUMN_MIGRATIONS = {
     ],
     "pickup_requests": [
         ("preferred_organization_id", "INTEGER"),
+        ("dispatch_order_json", "TEXT"),
+        ("dispatch_index", "INTEGER NOT NULL DEFAULT 0"),
+        ("dispatch_expires_at", "DATETIME"),
         ("waste_item_id", "INTEGER"),
         ("quantity_count", "INTEGER NOT NULL DEFAULT 1"),
         ("approx_weight_kg", "FLOAT"),
