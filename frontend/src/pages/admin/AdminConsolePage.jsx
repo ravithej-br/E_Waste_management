@@ -33,7 +33,7 @@ import { CATEGORY_LABELS, formatCategoryLabel } from '../../utils/constants';
 import { PickupStatusBadge, VerificationBadge } from '../../components/StatusBadge';
 import { EmptyState, ErrorAlert, LoadingSpinner } from '../../components/LoadingState';
 
-const PANEL = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
+const PANEL = 'eco-glass eco-interactive rounded-2xl p-5';
 const INPUT = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500';
 const PIE_COLORS = ['#059669', '#0d9488', '#0284c7', '#d97706', '#dc2626', '#6366f1', '#64748b'];
 
@@ -63,7 +63,7 @@ function AdminDashboard({ dashboard, analytics, showStats = true, showAnalytics 
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-extrabold text-slate-900">Platform Overview</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900">Admin Console</h1>
         <p className="text-sm text-slate-600">Live account, verification, collection and AI totals from the platform database.</p>
       </header>
       {showStats && (
@@ -71,13 +71,13 @@ function AdminDashboard({ dashboard, analytics, showStats = true, showAnalytics 
           <StatCard title="Pending approvals" value={stats.pending_organizations} icon={Building2} />
           <StatCard title="Total citizens" value={stats.total_users} icon={Users} />
           <StatCard title="Verified organizations" value={stats.verified_organizations} icon={ShieldCheck} />
-          <StatCard title="Active pickups" value={stats.active_requests} icon={ClipboardList} />
+          <StatCard title="Active collections" value={stats.active_requests} icon={ClipboardList} />
         </div>
       )}
       {!showAnalytics && (
         <Link to="/admin/organizations" className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 transition hover:border-emerald-400">
           <div>
-            <h2 className="font-semibold text-emerald-950">Organization approvals</h2>
+            <h2 className="font-semibold text-emerald-950">Recycler verification</h2>
             <p className="mt-1 text-sm text-emerald-900">
               {stats.pending_organizations ?? 0} applications waiting for review
             </p>
@@ -87,7 +87,7 @@ function AdminDashboard({ dashboard, analytics, showStats = true, showAnalytics 
       )}
       {showAnalytics && <div className="grid gap-5 xl:grid-cols-2">
         <section className={PANEL}>
-          <h2 className="mb-4 font-bold text-slate-900">Monthly Pickup Trends</h2>
+          <h2 className="mb-4 font-bold text-slate-900">Monthly Collection Trends</h2>
           {trends.length ? (
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
@@ -183,7 +183,7 @@ function OrganizationsView({ organizations, filter, setFilter, refresh, setNotic
   };
   return (
     <section className="space-y-4">
-      <header><h1 className="text-2xl font-extrabold text-slate-900">Organization Verification</h1><p className="text-sm text-slate-600">Review registrations and authorization references before enabling discovery and collection.</p></header>
+      <header><h1 className="text-2xl font-extrabold text-slate-900">Recycler Verification</h1><p className="text-sm text-slate-600">Review registrations and authorization references before enabling discovery and collection.</p></header>
       <div className={PANEL}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <select className={INPUT} value={filter} onChange={(e) => setFilter(e.target.value)}>
