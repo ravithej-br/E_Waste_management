@@ -24,22 +24,22 @@ import NotificationBell from '../components/NotificationBell';
 
 const MENU_BY_ROLE = {
   user: [
-    { to: '/user/dashboard', label: 'Home', icon: LayoutDashboard },
-    { to: '/user/scanner', label: 'Scan & Dispose', icon: Camera },
-    { to: '/user/pickups', label: 'My Requests', icon: ClipboardList },
+    { to: '/user/dashboard', label: 'My Eco Dashboard', icon: LayoutDashboard },
+    { to: '/user/scanner', label: 'Smart Waste Scanner', icon: Camera },
+    { to: '/user/pickups', label: 'Collection Requests', icon: ClipboardList },
     { to: '/user/profile', label: 'Profile', icon: UserIcon },
   ],
   organization: [
-    { to: '/organization/dashboard', label: 'Overview', icon: LayoutDashboard },
-    { to: '/organization/requests', label: 'Pickup Requests', icon: ClipboardList },
+    { to: '/organization/dashboard', label: 'Recycler Dashboard', icon: LayoutDashboard },
+    { to: '/organization/requests', label: 'Collection Requests', icon: ClipboardList },
     { to: '/organization/history', label: 'Collection History', icon: History },
     { to: '/organization/profile', label: 'Profile', icon: Building2 },
   ],
   admin: [
     { to: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard },
-    { to: '/admin/organizations', label: 'Organizations', icon: CheckSquare },
+    { to: '/admin/organizations', label: 'Recycling Partners', icon: CheckSquare },
     { to: '/admin/users', label: 'Users', icon: Users },
-    { to: '/admin/pickups', label: 'Pickups', icon: ClipboardList },
+    { to: '/admin/pickups', label: 'Collections', icon: ClipboardList },
     { to: '/admin/categories', label: 'Waste Categories', icon: Layers },
     { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
   ],
@@ -54,7 +54,7 @@ export default function DashboardLayout() {
 
   const navItems = MENU_BY_ROLE[role] || MENU_BY_ROLE.user;
   const roleBadge =
-    role === 'admin' ? 'Administrator' : role === 'organization' ? 'Recycler Organization' : 'Citizen';
+    role === 'admin' ? 'Administrator' : role === 'organization' ? 'Recycling Partner' : 'Citizen';
 
   const handleLogout = () => {
     logout();
@@ -121,7 +121,7 @@ export default function DashboardLayout() {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#f7f9f7]">
+    <div className="flex min-h-screen bg-transparent">
       <aside className={`sticky top-0 hidden h-screen shrink-0 border-r border-emerald-950/10 transition-[width] duration-200 lg:block ${sidebarCollapsed ? 'w-20' : 'w-64'}`}>
         <SidebarContent compact={sidebarCollapsed} />
         <button
@@ -147,7 +147,7 @@ export default function DashboardLayout() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-white/70 bg-white/75 px-4 backdrop-blur-xl sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button type="button" onClick={() => setSidebarOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="Open navigation">
               <Menu className="h-5 w-5" />
