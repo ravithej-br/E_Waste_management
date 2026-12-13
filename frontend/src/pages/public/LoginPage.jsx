@@ -61,7 +61,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto grid min-h-[calc(100vh-9rem)] max-w-6xl items-center gap-8 px-4 py-10 lg:grid-cols-[1fr_0.85fr] sm:px-6 lg:grid-cols-[1fr_0.8fr] lg:px-8">
+    <div className="mx-auto grid min-h-[calc(100vh-9rem)] max-w-6xl items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
       <section className="mx-auto w-full max-w-md eco-glass eco-reveal rounded-[2rem] p-6 sm:p-9">
         <div className="mb-7">
           <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800">
@@ -134,13 +134,7 @@ export default function LoginPage() {
         </p>
       </section>
 
-      <aside className="mx-auto w-full max-w-md eco-glass eco-float rounded-[2rem] p-6 sm:p-8">
-        <h2 className="text-sm font-semibold text-slate-800">A cleaner planet starts with you</h2>
-        <p className="mt-2 text-xs leading-5 text-slate-600">
-          Sign in with an administrator account provisioned for this installation. Administrator credentials are not
-          embedded in the application.
-        </p>
-      </aside>
+
     </div>
   );
 }

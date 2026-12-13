@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Recycle, Menu, X, ArrowRight } from 'lucide-react';
 import { useAuth, getDashboardPathForRole } from '../context/AuthContext';
 
 export default function PublicLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const location = useLocation();
+  const isLoginPage = location.pathname === '/login';
+  const isRegisterPage = location.pathname === '/register';
   const { isAuthenticated, role, user, logout } = useAuth();
 
   const navItems = [
