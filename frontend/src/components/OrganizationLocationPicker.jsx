@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { Crosshair, MapPin, Search, LoaderCircle } from 'lucide-react';
@@ -30,7 +30,7 @@ function MapCenter({ position }) {
   return null;
 }
 
-export default function OrganizationLocationPicker({ latitude, longitude, onChange }) {
+export default function OrganizationLocationPicker({ latitude, longitude, address = '', onChange }) {
   const initialPosition = useMemo(() => {
     const valid = Number.isFinite(latitude) && Number.isFinite(longitude)
       && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
@@ -42,13 +42,86 @@ export default function OrganizationLocationPicker({ latitude, longitude, onChan
   const [locating, setLocating] = useState(false);
   const [message, setMessage] = useState('');
   const [selectedAddress, setSelectedAddress] = useState('');
+  const reverseAddressRef = useRef('');
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
-  const selectPosition = (lat, lng, address = '') => {
+  // When the facility address is typed and the field loses focus, geocode it
+  // and move the map marker to the matching place.
+  useEffect(() => {
+    const normalizedAddress = address.trim();
+    if (!normalizedAddress || normalizedAddress === reverseAddressRef.current) {
+      reverseAddressRef.current = '';
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          q: normalizedAddress,
+          format: 'jsonv2',
+          limit: '1',
+          countrycodes: 'in',
+        });
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const results = await response.json();
+        if (results.length) {
+          const result = results[0];
+          const next = [Number(result.lat), Number(result.lon)];
+          setPosition(next);
+          setSelectedAddress(result.display_name || normalizedAddress);
+          setMessage('');
+          onChangeRef.current({ latitude: next[0], longitude: next[1], address: normalizedAddress });
+        }
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          setMessage('Could not locate that address automatically. You can select the location on the map.');
+        }
+      }
+    }, 700);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [address]);
+
+  const reverseGeocode = async (lat, lng) => {
+    try {
+      const params = new URLSearchParams({
+        lat: String(lat),
+        lon: String(lng),
+        format: 'jsonv2',
+        addressdetails: '1',
+      });
+      const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) return;
+      const result = await response.json();
+      const resolvedAddress = result.display_name || '';
+      if (resolvedAddress) {
+        reverseAddressRef.current = resolvedAddress;
+        setSelectedAddress(resolvedAddress);
+        onChangeRef.current({ latitude: Number(lat), longitude: Number(lng), address: resolvedAddress });
+      }
+    } catch {
+      // Coordinates are still saved even if reverse address lookup is unavailable.
+    }
+  };
+
+  const selectPosition = (lat, lng, resolvedAddress = '') => {
     const next = [Number(lat), Number(lng)];
     setPosition(next);
-    setSelectedAddress(address);
+    setSelectedAddress(resolvedAddress);
     setMessage('');
-    onChange({ latitude: next[0], longitude: next[1], address });
+    onChangeRef.current({ latitude: next[0], longitude: next[1], address: resolvedAddress });
+    if (!resolvedAddress) reverseGeocode(next[0], next[1]);
   };
 
   const searchLocation = async (event) => {
