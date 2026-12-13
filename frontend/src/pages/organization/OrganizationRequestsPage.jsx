@@ -122,7 +122,7 @@ export default function OrganizationRequestsPage() {
                       <HazardBadge level={r.hazard_level} />
                       {r.preferred_organization_id && isPending && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                          Direct Request
+                          Nearest-first offer
                         </span>
                       )}
                     </div>
@@ -138,6 +138,11 @@ export default function OrganizationRequestsPage() {
                         <Phone className="w-3.5 h-3.5 text-slate-400" /> {r.contact_phone}
                       </span>
                     </div>
+                    {isPending && r.dispatch_expires_at && (
+                      <p className="text-xs font-medium text-emerald-700">
+                        First opportunity · respond by {new Date(r.dispatch_expires_at).toLocaleString()}
+                      </p>
+                    )}
                     {r.preferred_date && (
                       <p className="text-xs text-slate-500">
                         Preferred Slot: {r.preferred_date} ({r.preferred_time || 'Flexible'})
