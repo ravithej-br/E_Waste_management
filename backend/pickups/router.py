@@ -48,6 +48,7 @@ from backend.pickups.service import (
     update_pickup_status_unified,
     serialize_pickup,
     organization_pickup_distance,
+    advance_expired_pickup_dispatches,
 )
 from backend.pickups.geo_lookup import lookup_pin_coordinates, calculate_haversine_distance
 from backend.photo_store import resolve_pickup_photo_path, save_pickup_upload
@@ -189,7 +190,8 @@ def get_available_pickups(
     max_distance_km: Optional[float] = Query(None, description="Optional distance filter in km"),
 ):
     profile = current_vendor.vendor_profile
-    # Targeted to this org OR open unassigned pool
+    advance_expired_pickup_dispatches(db)
+    # Targeted to this org OR legacy open unassigned pool
     query = (
         db.query(PickupRequest)
         .filter(

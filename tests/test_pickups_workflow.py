@@ -178,7 +178,7 @@ def test_citizen_create_pickup_and_get_my_pickups(workflow_setup):
     org_two = session.query(User).filter_by(username="vendor_whitefield").one()
     pending_org = session.query(User).filter_by(username="vendor_pending").one()
     assert session.query(Notification).filter_by(user_id=org_one.id, title="New Pickup Request").count() == 1
-    assert session.query(Notification).filter_by(user_id=org_two.id, title="New Pickup Request").count() == 1
+    assert session.query(Notification).filter_by(user_id=org_two.id, title="New Pickup Request").count() == 0
     assert session.query(Notification).filter_by(user_id=pending_org.id, title="New Pickup Request").count() == 0
 
     # Citizen lists their pickups
@@ -578,3 +578,43 @@ def test_unapproved_vendor_rejected(workflow_setup):
     res = client.get("/api/pickups/available", headers=pending_headers)
     assert res.status_code == 403
     assert "pending administrative review" in res.json()["detail"]
+
+
+def test_sequential_dispatch_advances_after_decline(workflow_setup):
+    client, session, tokens = workflow_setup
+    created = client.post(
+        "/api/pickups/",
+        json={
+            "item_category": "battery",
+            "estimated_quantity": "1 battery",
+            "locality": "Peenya",
+            "pin_code": "560058",
+            "address_line": "12 Example Road, Peenya",
+            "contact_phone": "+91 98450 11111",
+        },
+        headers={"Authorization": f"Bearer {tokens['citizen']}"},
+    )
+    assert created.status_code == 201
+    request_id = created.json()["id"]
+    first = session.query(User).filter_by(username="vendor_peenya").one()
+    second = session.query(User).filter_by(username="vendor_whitefield").one()
+    assert session.query(Notification).filter_by(user_id=first.id, title="New Pickup Request").count() == 1
+    assert session.query(Notification).filter_by(user_id=second.id, title="New Pickup Request").count() == 0
+
+    declined = client.post(
+        f"/api/pickups/{request_id}/reject",
+        json={"rejection_reason": "No collection capacity today"},
+        headers={"Authorization": f"Bearer {tokens['vendor1']}"},
+    )
+    assert declined.status_code == 200
+    assert declined.json()["status"] == "requested"
+    assert declined.json()["preferred_organization_id"] == second.vendor_profile.id
+    assert session.query(Notification).filter_by(user_id=second.id, title="New Pickup Request").count() == 1
+
+    accepted = client.post(
+        f"/api/pickups/{request_id}/accept",
+        headers={"Authorization": f"Bearer {tokens['vendor2']}"},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "accepted"
+    assert accepted.json()["vendor_company"] == "Whitefield E-Waste Solutions"

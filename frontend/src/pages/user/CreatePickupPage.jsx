@@ -173,9 +173,9 @@ export default function CreatePickupPage() {
                   {categories.map((category) => <option key={category} value={category}>{formatCategoryLabel(category)}</option>)}
                 </select>
               </Field>
-              <Field label="Preferred recycler (optional)">
+              <Field label="Preferred recycler (optional · gets first offer)">
                 <select name="preferred_organization_id" value={form.preferred_organization_id} onChange={updateForm} className={INPUT_CLASS}>
-                  <option value="">Open request to nearby verified recyclers</option>
+                  <option value="">Let EcoScan find the nearest recycler automatically</option>
                   {orgs.map((organization) => (
                     <option key={organization.id} value={organization.id}>{organization.company_name} · {organization.distance_km} km</option>
                   ))}
@@ -295,7 +295,7 @@ export default function CreatePickupPage() {
               {[
                 ['Category', formatCategoryLabel(form.item_category)],
                 ['Items', `${form.quantity_count} · ${form.estimated_quantity}`],
-                ['Preferred recycler', orgs.find((organization) => String(organization.id) === form.preferred_organization_id)?.company_name || 'Nearby verified recyclers'],
+                ['Preferred recycler', orgs.find((organization) => String(organization.id) === form.preferred_organization_id)?.company_name || 'Nearest verified recycler (automatic)'],
                 ['Collection area', `${form.locality}, ${form.pin_code}`],
                 ['Pickup address', form.address_line],
                 ['Contact phone', form.contact_phone],

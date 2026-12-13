@@ -8,6 +8,7 @@ integrating full Role-Based REST APIs (/api/auth, /api/ai, /api/organizations,
 /api/pickups, /api/admin, /api/categories, /api/notifications, /api/geo).
 """
 
+import asyncio
 import sys
 import time
 import uuid
@@ -44,6 +45,7 @@ from backend.geo_service import get_nearest_centers
 from backend.auth.router import auth_router
 from backend.organizations.router import organizations_router, geo_router
 from backend.pickups.router import pickups_router
+from backend.pickups.service import advance_expired_pickup_dispatches
 from backend.admin.router import admin_router, categories_router
 from backend.notifications.router import notifications_router
 from backend.logging_config import setup_structured_logging
@@ -69,7 +71,30 @@ async def lifespan(app_instance: FastAPI):
     purged_count = photo_purger()
     if purged_count:
         api_logger.info("expired_pickup_photos_purged", extra={"count": purged_count})
-    yield
+
+    async def dispatch_expiry_worker():
+        while True:
+            db_session = session_factory()
+            try:
+                advanced = advance_expired_pickup_dispatches(db_session)
+                if advanced:
+                    api_logger.info("pickup_dispatch_offers_expired", extra={"count": advanced})
+            except Exception:
+                db_session.rollback()
+                api_logger.exception("pickup_dispatch_expiry_worker_failed")
+            finally:
+                db_session.close()
+            await asyncio.sleep(30)
+
+    worker = asyncio.create_task(dispatch_expiry_worker())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        try:
+            await worker
+        except asyncio.CancelledError:
+            pass
 
 
 # ─────────────────────────────────────────────

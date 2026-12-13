@@ -408,6 +408,9 @@ class PickupRequest(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     vendor_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     preferred_organization_id = Column(Integer, ForeignKey("vendor_profiles.id", ondelete="SET NULL"), nullable=True, index=True)
+    dispatch_order_json = Column(Text, nullable=True)
+    dispatch_index = Column(Integer, nullable=False, default=0)
+    dispatch_expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
     waste_item_id = Column(Integer, ForeignKey("waste_items.id", ondelete="SET NULL"), nullable=True, index=True)
 
     # Item details
@@ -463,6 +466,7 @@ class PickupRequest(Base):
             "user_id": self.user_id,
             "vendor_id": self.vendor_id,
             "preferred_organization_id": self.preferred_organization_id,
+            "dispatch_expires_at": self.dispatch_expires_at.isoformat() if self.dispatch_expires_at else None,
             "waste_item_id": self.waste_item_id,
             "item_category": self.item_category,
             "estimated_quantity": self.estimated_quantity,
