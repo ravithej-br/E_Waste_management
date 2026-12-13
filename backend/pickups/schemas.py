@@ -105,6 +105,7 @@ class PickupResponse(BaseModel):
     vendor_company: Optional[str] = None
     preferred_organization_id: Optional[int] = None
     preferred_organization_name: Optional[str] = None
+    dispatch_expires_at: Optional[datetime] = None
     waste_item_id: Optional[int] = None
     item_category: str
     estimated_quantity: str
@@ -129,6 +130,7 @@ class PickupResponse(BaseModel):
     completed_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    dispatch_expires_at: Optional[datetime] = None
     distance_km: Optional[float] = None
     events: Optional[List[RequestEventOut]] = None
     status_history: Optional[List[RequestEventOut]] = None
