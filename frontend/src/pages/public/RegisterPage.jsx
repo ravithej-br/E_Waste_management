@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, ArrowRight, Building2, CheckCircle2, MapPin, UserRound } from 'lucide-react';
 import { useAuth, getDashboardPathForRole } from '../../context/AuthContext';
 import { BENGALURU_LOCALITIES, CATEGORY_LABELS } from '../../utils/constants';
+import OrganizationLocationPicker from '../../components/OrganizationLocationPicker';
 
 const MODEL_CATEGORIES = Object.keys(CATEGORY_LABELS);
 const ORGANIZATION_STEPS = ['Basic information', 'Contact & address', 'License & categories', 'Review'];
@@ -278,17 +279,21 @@ export default function RegisterPage() {
                       <input name="service_radius_km" type="number" min={1} max={100} required value={form.service_radius_km} onChange={updateForm} className={INPUT_CLASS} />
                     </Field>
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Latitude">
-                      <input name="latitude" type="number" step="0.0001" required value={form.latitude} onChange={updateForm} className={INPUT_CLASS} />
-                    </Field>
-                    <Field label="Longitude">
-                      <input name="longitude" type="number" step="0.0001" required value={form.longitude} onChange={updateForm} className={INPUT_CLASS} />
-                    </Field>
-                  </div>
+                  <OrganizationLocationPicker
+                    latitude={Number(form.latitude)}
+                    longitude={Number(form.longitude)}
+                    onChange={({ latitude, longitude, address }) => {
+                      setForm((current) => ({
+                        ...current,
+                        latitude,
+                        longitude,
+                        ...(address ? { address } : {}),
+                      }));
+                    }}
+                  />
                   <p className="flex items-start gap-2 text-xs leading-5 text-slate-500">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-                    Choose the PIN code used for your service area. Coordinates can be adjusted to match your facility.
+                    Search for your facility or click the map to select its exact location. Coordinates are saved automatically.
                   </p>
                 </>
               )}
