@@ -271,24 +271,25 @@ def create_pickup_request(
         )
     )
 
-    eligible_orgs = [target_org] if target_org else []
-    if target_org is None:
-        profiles = (
-            db.query(VendorProfile)
-            .join(User, VendorProfile.user_id == User.id)
-            .filter(
-                VendorProfile.approval_status == VendorStatus.APPROVED.value,
-                User.is_active.is_(True),
-            )
-            .all()
+    profiles = (
+        db.query(VendorProfile)
+        .join(User, VendorProfile.user_id == User.id)
+        .filter(
+            VendorProfile.approval_status == VendorStatus.APPROVED.value,
+            User.is_active.is_(True),
         )
-        ranked = []
-        for profile in profiles:
-            distance = organization_pickup_distance(request, profile)
-            if distance is not None:
-                ranked.append((distance, profile))
-        ranked.sort(key=lambda item: (item[0], item[1].id))
-        eligible_orgs = [profile for _, profile in ranked]
+        .all()
+    )
+    ranked = []
+    for profile in profiles:
+        if target_org is not None and profile.id == target_org.id:
+            continue
+        distance = organization_pickup_distance(request, profile)
+        if distance is not None:
+            ranked.append((distance, profile))
+    ranked.sort(key=lambda item: (item[0], item[1].id))
+    # A citizen-selected recycler gets first opportunity; otherwise use nearest first.
+    eligible_orgs = ([target_org] if target_org else []) + [profile for _, profile in ranked]
 
     request.dispatch_order_json = json.dumps([org.id for org in eligible_orgs])
     request.dispatch_index = 0
@@ -348,14 +349,22 @@ def advance_pickup_dispatch(db: Session, request: PickupRequest, reason: str, ac
     request.dispatch_index = next_index
     request.dispatch_expires_at = None
     request.updated_at = utcnow()
-    next_org = db.query(VendorProfile).filter(VendorProfile.id == queue[next_index]).first() if next_index < len(queue) else None
-    if next_org and next_org.approval_status == VendorStatus.APPROVED.value and next_org.user and next_org.user.is_active:
+    next_org = None
+    while next_index < len(queue):
+        candidate = db.query(VendorProfile).filter(VendorProfile.id == queue[next_index]).first()
+        if candidate and candidate.approval_status == VendorStatus.APPROVED.value and candidate.user and candidate.user.is_active and not candidate.is_demo_sample:
+            next_org = candidate
+            break
+        next_index += 1
+        request.dispatch_index = next_index
+    if next_org:
         request.preferred_organization_id = next_org.id
         request.dispatch_expires_at = utcnow() + __import__('datetime').timedelta(hours=DISPATCH_OFFER_TTL_HOURS)
         db.add(Notification(user_id=next_org.user_id, title='New Pickup Request', message=f'New {request.item_category} pickup request ({request.tracking_id}) in {request.locality} ({request.pin_code}). You have {DISPATCH_OFFER_TTL_HOURS} hours to accept or decline.', link=f'/organization/requests/{request.id}'))
         db.add(Notification(user_id=request.user_id, title='Finding Your Next Recycler', message=f'{previous_org.company_name if previous_org else "The previous recycler"} could not accept request {request.tracking_id}. It has been offered to the next nearest verified recycler.', link=f'/user/pickups/{request.id}'))
     else:
         request.preferred_organization_id = None
+        request.dispatch_expires_at = None
         request.rejection_reason = 'No eligible recycler accepted this request. It remains open for administrator review.'
         db.add(Notification(user_id=request.user_id, title='No Recycler Available Yet', message=f'No eligible recycler accepted request {request.tracking_id}. Please contact support for assistance.', link=f'/user/pickups/{request.id}'))
     db.add(RequestEvent(request_id=request.id, actor_id=actor_id or request.user_id, previous_status=PickupStatus.REQUESTED.value, new_status=PickupStatus.REQUESTED.value, notes=f'Dispatch advanced: {reason}'))
