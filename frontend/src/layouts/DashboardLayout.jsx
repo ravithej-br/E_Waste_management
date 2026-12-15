@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import NotificationBell from '../components/NotificationBell';
+import BackButton from '../components/BackButton';
 
 const MENU_BY_ROLE = {
   user: [
@@ -194,6 +195,7 @@ export default function DashboardLayout() {
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
+          <BackButton fallback={role === 'admin' ? '/admin/dashboard' : role === 'organization' ? '/organization/dashboard' : '/user/dashboard'} />
           <Outlet />
         </main>
       </div>
