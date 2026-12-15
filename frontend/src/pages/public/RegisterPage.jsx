@@ -303,6 +303,7 @@ export default function RegisterPage() {
                   <OrganizationLocationPicker
                     latitude={Number(form.latitude)}
                     longitude={Number(form.longitude)}
+                    address={form.address}
                     onChange={({ latitude, longitude, address }) => {
                       setForm((current) => ({
                         ...current,
