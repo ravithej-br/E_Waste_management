@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { Recycle, Menu, X, ArrowRight } from 'lucide-react';
 import { useAuth, getDashboardPathForRole } from '../context/AuthContext';
+import BackButton from '../components/BackButton';
 
 export default function PublicLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -142,6 +143,7 @@ export default function PublicLayout() {
       </header>
 
       <main className="flex-1">
+        <BackButton fallback="/" />
         <Outlet />
       </main>
 
