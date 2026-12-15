@@ -56,7 +56,7 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
     }
     setMessage('');
     setResults([]);
-    onChange({ latitude: next[0], longitude: next[1], ...(nextAddress ? { address: nextAddress } : {}) });
+    onChange({ latitude: next[0], longitude: next[1], address: nextAddress });
   };
 
   const reverseGeocode = async (lat, lng) => {
@@ -178,7 +178,7 @@ export default function OrganizationLocationPicker({ latitude, longitude, addres
       setSelectedAddress(displayAddress);
       onChange({ latitude: lat, longitude: lng, address: displayAddress });
     } else {
-      onChange({ latitude: lat, longitude: lng });
+      onChange({ latitude: lat, longitude: lng, address: '' });
       setMessage('Location selected. Address lookup failed; you can enter the facility address manually.');
     }
   };
