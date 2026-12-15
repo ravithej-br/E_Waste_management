@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, ArrowRight, Building2, CheckCircle2, MapPin, UserRound } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Eye, EyeOff, MapPin, UserRound } from 'lucide-react';
 import { useAuth, getDashboardPathForRole } from '../../context/AuthContext';
 import { BENGALURU_LOCALITIES, CATEGORY_LABELS } from '../../utils/constants';
 import OrganizationLocationPicker from '../../components/OrganizationLocationPicker';
@@ -25,6 +25,7 @@ export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
   const [registeredOrganization, setRegisteredOrganization] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState({
     full_name: '',
     username: '',
@@ -234,7 +235,27 @@ export default function RegisterPage() {
                   <input name="email" type="email" required value={form.email} onChange={updateForm} autoComplete="email" className={INPUT_CLASS} />
                 </Field>
                 <Field label="Password (minimum 6 characters)">
-                  <input name="password" type="password" required minLength={6} value={form.password} onChange={updateForm} autoComplete="new-password" className={INPUT_CLASS} />
+                  <div className="relative">
+                    <input
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={form.password}
+                      onChange={updateForm}
+                      autoComplete="new-password"
+                      className={`${INPUT_CLASS} pr-12`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </Field>
               </div>
             </div>
