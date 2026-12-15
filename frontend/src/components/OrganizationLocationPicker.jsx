@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { Crosshair, MapPin, Search, LoaderCircle } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 
 const DEFAULT_CENTER = [13.0285, 77.5197];
+const GEOCODING_URL = 'https://nominatim.openstreetmap.org';
 
 const selectedMarker = L.divIcon({
   className: 'ecoscan-location-marker',
@@ -30,7 +31,7 @@ function MapCenter({ position }) {
   return null;
 }
 
-export default function OrganizationLocationPicker({ latitude, longitude, onChange }) {
+export default function OrganizationLocationPicker({ latitude, longitude, address = '', onChange }) {
   const initialPosition = useMemo(() => {
     const valid = Number.isFinite(latitude) && Number.isFinite(longitude)
       && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
@@ -41,46 +42,144 @@ export default function OrganizationLocationPicker({ latitude, longitude, onChan
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [message, setMessage] = useState('');
-  const [selectedAddress, setSelectedAddress] = useState('');
+  const [results, setResults] = useState([]);
+  const [selectedAddress, setSelectedAddress] = useState(address);
+  const lastResolvedAddress = useRef(address.trim());
+  const requestId = useRef(0);
 
-  const selectPosition = (lat, lng, address = '') => {
+  const selectPosition = (lat, lng, nextAddress = '') => {
     const next = [Number(lat), Number(lng)];
     setPosition(next);
-    setSelectedAddress(address);
+    if (nextAddress) {
+      lastResolvedAddress.current = nextAddress.trim();
+      setSelectedAddress(nextAddress);
+    }
     setMessage('');
-    onChange({ latitude: next[0], longitude: next[1], address });
+    setResults([]);
+    onChange({ latitude: next[0], longitude: next[1], ...(nextAddress ? { address: nextAddress } : {}) });
+  };
+
+  const reverseGeocode = async (lat, lng) => {
+    try {
+      const params = new URLSearchParams({
+        lat: String(lat),
+        lon: String(lng),
+        format: 'jsonv2',
+        zoom: '18',
+        addressdetails: '1',
+      });
+      const response = await fetch(`${GEOCODING_URL}/reverse?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) return '';
+      const data = await response.json();
+      return data.display_name || '';
+    } catch {
+      return '';
+    }
+  };
+
+  // When the user types a facility address, resolve it and move the map marker.
+  useEffect(() => {
+    const value = address.trim();
+    if (!value || value === lastResolvedAddress.current) return undefined;
+
+    const controller = new AbortController();
+    const currentRequest = ++requestId.current;
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      setMessage('');
+      try {
+        const params = new URLSearchParams({
+          q: value.includes('Bengaluru') ? value : `${value}, Bengaluru, Karnataka, India`,
+          format: 'jsonv2',
+          limit: '1',
+          countrycodes: 'in',
+          addressdetails: '1',
+        });
+        const response = await fetch(`${GEOCODING_URL}/search?${params.toString()}`, {
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Address lookup is temporarily unavailable. You can use Search or select the map.');
+        const matches = await response.json();
+        if (currentRequest !== requestId.current) return;
+        if (matches.length) {
+          const match = matches[0];
+          const displayAddress = match.display_name || value;
+          lastResolvedAddress.current = value;
+          setSelectedAddress(displayAddress);
+          setPosition([Number(match.lat), Number(match.lon)]);
+          onChange({ latitude: Number(match.lat), longitude: Number(match.lon), address: value });
+        } else {
+          setMessage('Address not found yet. Add the locality or PIN code, or use the map search.');
+        }
+      } catch (error) {
+        if (error.name !== 'AbortError') setMessage(error.message || 'Could not locate this address.');
+      } finally {
+        if (currentRequest === requestId.current) setSearching(false);
+      }
+    }, 1200);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [address, onChange]);
+
+  const chooseSearchResult = (result) => {
+    const displayAddress = result.display_name || query.trim();
+    selectPosition(Number(result.lat), Number(result.lon), displayAddress);
+    setQuery(displayAddress);
   };
 
   const searchLocation = async (event) => {
     event.preventDefault();
-    if (!query.trim()) {
-      setMessage('Enter an address, area or PIN code to search.');
+    const value = query.trim();
+    if (!value) {
+      setMessage('Enter an address, locality or PIN code to search.');
       return;
     }
     setSearching(true);
     setMessage('');
+    setResults([]);
     try {
       const params = new URLSearchParams({
-        q: query.trim(),
+        q: value.includes('Bengaluru') ? value : `${value}, Bengaluru, Karnataka, India`,
         format: 'jsonv2',
-        limit: '1',
+        limit: '5',
         countrycodes: 'in',
+        addressdetails: '1',
       });
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+      const response = await fetch(`${GEOCODING_URL}/search?${params.toString()}`, {
         headers: { Accept: 'application/json' },
       });
-      if (!response.ok) throw new Error('Location search is temporarily unavailable.');
-      const results = await response.json();
-      if (!results.length) {
-        setMessage('No matching location found. Try a nearby area or PIN code.');
+      if (!response.ok) throw new Error('Location search is temporarily unavailable. Please try again.');
+      const matches = await response.json();
+      if (!matches.length) {
+        setMessage('No matching location found. Try adding a locality or PIN code.');
         return;
       }
-      const result = results[0];
-      selectPosition(Number(result.lat), Number(result.lon), result.display_name || query.trim());
+      if (matches.length === 1) chooseSearchResult(matches[0]);
+      else setResults(matches);
     } catch (error) {
-      setMessage(error.message || 'Could not search for this location. Please select it on the map.');
+      setMessage(error.message || 'Could not search for this location. You can select it on the map.');
     } finally {
       setSearching(false);
+    }
+  };
+
+  const selectMapPoint = async (lat, lng) => {
+    setPosition([lat, lng]);
+    setMessage('');
+    const displayAddress = await reverseGeocode(lat, lng);
+    if (displayAddress) {
+      lastResolvedAddress.current = displayAddress;
+      setSelectedAddress(displayAddress);
+      onChange({ latitude: lat, longitude: lng, address: displayAddress });
+    } else {
+      onChange({ latitude: lat, longitude: lng });
+      setMessage('Location selected. Address lookup failed; you can enter the facility address manually.');
     }
   };
 
@@ -92,8 +191,8 @@ export default function OrganizationLocationPicker({ latitude, longitude, onChan
     setLocating(true);
     setMessage('');
     navigator.geolocation.getCurrentPosition(
-      (result) => {
-        selectPosition(result.coords.latitude, result.coords.longitude);
+      async (result) => {
+        await selectMapPoint(result.coords.latitude, result.coords.longitude);
         setLocating(false);
       },
       (error) => {
@@ -110,7 +209,7 @@ export default function OrganizationLocationPicker({ latitude, longitude, onChan
     <section className="space-y-3">
       <div>
         <h3 className="text-sm font-semibold text-slate-800">Select facility location</h3>
-        <p className="mt-1 text-xs text-slate-500">Search for the facility address, use your current location, or click anywhere on the map.</p>
+        <p className="mt-1 text-xs text-slate-500">Enter the facility address above to move the map automatically, search for a place, use your current location, or click the map.</p>
       </div>
 
       <form onSubmit={searchLocation} className="flex flex-col gap-2 sm:flex-row">
@@ -134,6 +233,22 @@ export default function OrganizationLocationPicker({ latitude, longitude, onChan
         </button>
       </form>
 
+      {results.length > 0 && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" role="listbox" aria-label="Location search results">
+          {results.map((result) => (
+            <button
+              key={result.place_id}
+              type="button"
+              onClick={() => chooseSearchResult(result)}
+              className="flex w-full items-start gap-2 border-b border-slate-100 px-3 py-2.5 text-left text-xs text-slate-700 last:border-b-0 hover:bg-emerald-50"
+            >
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+              <span>{result.display_name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200">
         <MapContainer center={position} zoom={13} scrollWheelZoom className="z-0 h-[320px] w-full">
           <TileLayer
@@ -141,16 +256,15 @@ export default function OrganizationLocationPicker({ latitude, longitude, onChan
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <MapCenter position={position} />
-          <MapClickHandler onSelect={selectPosition} />
+          <MapClickHandler onSelect={selectMapPoint} />
           <Marker
             position={position}
             icon={selectedMarker}
             draggable
             eventHandlers={{
               dragend(event) {
-                const marker = event.target;
-                const point = marker.getLatLng();
-                selectPosition(point.lat, point.lng);
+                const point = event.target.getLatLng();
+                selectMapPoint(point.lat, point.lng);
               },
             }}
           />
@@ -161,13 +275,11 @@ export default function OrganizationLocationPicker({ latitude, longitude, onChan
         <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
         <div className="min-w-0">
           <p className="text-xs font-semibold text-emerald-900">Selected coordinates</p>
-          <p className="mt-0.5 break-all text-xs text-emerald-800">
-            {position[0].toFixed(6)}, {position[1].toFixed(6)}
-          </p>
+          <p className="mt-0.5 break-all text-xs text-emerald-800">{position[0].toFixed(6)}, {position[1].toFixed(6)}</p>
           {selectedAddress && <p className="mt-1 text-xs text-emerald-800">{selectedAddress}</p>}
         </div>
       </div>
-      {message && <p role="alert" className="text-xs text-rose-700">{message}</p>}
+      {message && <p role="status" className="text-xs text-rose-700">{message}</p>}
     </section>
   );
 }
