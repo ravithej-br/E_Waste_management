@@ -309,7 +309,7 @@ export default function RegisterPage() {
                         ...current,
                         latitude,
                         longitude,
-                        ...(address ? { address } : {}),
+                        address: address || '',
                       }));
                     }}
                   />
