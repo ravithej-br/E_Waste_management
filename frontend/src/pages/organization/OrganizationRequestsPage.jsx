@@ -6,6 +6,19 @@ import { CATEGORY_ICONS, formatCategoryLabel } from '../../utils/constants';
 import { PickupStatusBadge, HazardBadge } from '../../components/StatusBadge';
 import { LoadingSpinner, ErrorAlert, EmptyState } from '../../components/LoadingState';
 
+function getPickupLoadError(error) {
+  if (error.response) {
+    const detail = error.response.data?.detail;
+    return detail
+      ? `Server error (${error.response.status}): ${detail}`
+      : `Server returned HTTP ${error.response.status} while loading pickup requests.`;
+  }
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+    return 'The pickup request timed out. Check the backend and retry.';
+  }
+  return 'Network error: could not reach the backend while loading pickup requests. Check your connection and retry.';
+}
+
 export default function OrganizationRequestsPage() {
   const [scope, setScope] = useState('incoming');
   const [requests, setRequests] = useState([]);
@@ -20,7 +33,7 @@ export default function OrganizationRequestsPage() {
       const { data } = await pickupsAPI.organizationPickups(scope);
       setRequests(data || []);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to load pickup requests.');
+      setError(getPickupLoadError(err));
     } finally {
       setLoading(false);
     }

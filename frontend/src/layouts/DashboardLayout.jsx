@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Recycle,
   LayoutDashboard,
@@ -51,11 +51,15 @@ export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const location = useLocation();
   const navigate = useNavigate();
 
   const navItems = MENU_BY_ROLE[role] || MENU_BY_ROLE.user;
   const roleBadge =
     role === 'admin' ? 'Administrator' : role === 'organization' ? 'Recycling Partner' : 'Citizen';
+  const hasDetailPageBackLink = /^\/(?:user\/pickups|organization\/requests)\/[^/]+\/?$/.test(
+    location.pathname,
+  );
 
   const handleLogout = () => {
     logout();
@@ -195,7 +199,17 @@ export default function DashboardLayout() {
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
-          <BackButton fallback={role === 'admin' ? '/admin/dashboard' : role === 'organization' ? '/organization/dashboard' : '/user/dashboard'} />
+          {!hasDetailPageBackLink && (
+            <BackButton
+              fallback={
+                role === 'admin'
+                  ? '/admin/dashboard'
+                  : role === 'organization'
+                    ? '/organization/dashboard'
+                    : '/user/dashboard'
+              }
+            />
+          )}
           <Outlet />
         </main>
       </div>
