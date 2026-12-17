@@ -92,6 +92,16 @@ def test_recyclers_endpoint_filter_category(client):
         assert "battery" in center["categories_accepted"]
 
 
+def test_geocode_endpoint_returns_coordinates_for_registration_location(client):
+    response = client.get("/api/geo/geocode", params={"q": "560058"})
+
+    assert response.status_code == 200
+    result = response.json()["results"][0]
+    assert result["latitude"] == 13.0329
+    assert result["longitude"] == 77.5274
+    assert result["pin_code"] == "560058"
+
+
 def test_predict_valid_image(client):
     """Verify valid images work with either ONNX inference or manual fallback."""
     img_bytes = create_test_image(format="JPEG")

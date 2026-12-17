@@ -82,6 +82,7 @@ def test_vendor_signup_and_pending_status(client_and_session):
     client, session = client_and_session
 
     vendor_payload = {
+        "role": "organization",
         "email": "contact@greenewaste.in",
         "username": "green_ewaste",
         "password": "VendorSecret@123",
@@ -90,20 +91,27 @@ def test_vendor_signup_and_pending_status(client_and_session):
         "company_name": "Green E-Waste Recyclers Pvt Ltd",
         "auth_number": "KSPCB/EW/DEMO/2026/099",
         "issuing_authority": "KSPCB",
+        "address": "Unit 5, Peenya Industrial Area",
+        "latitude": 13.028123,
+        "longitude": 77.519456,
         "service_area_pin": "560058",
         "service_radius_km": 20.0,
         "accepted_categories": ["battery", "mobile_phone", "pcb"],
     }
 
-    res = client.post("/api/auth/signup/vendor", json=vendor_payload)
+    res = client.post("/api/auth/register", json=vendor_payload)
     assert res.status_code == 201
     data = res.json()
     assert data["role"] == "vendor"
     assert data["vendor_status"] == "pending"
+    organization = session.query(VendorProfile).filter_by(user_id=data["user_id"]).one()
+    assert organization.address == "Unit 5, Peenya Industrial Area"
+    assert organization.latitude == 13.028123
+    assert organization.longitude == 77.519456
 
     # Duplicate auth_number rejected
     dup_vendor = {**vendor_payload, "email": "other@green.in", "username": "green2"}
-    dup_res = client.post("/api/auth/signup/vendor", json=dup_vendor)
+    dup_res = client.post("/api/auth/register", json=dup_vendor)
     assert dup_res.status_code == 400
     assert "Authorization/License number is already registered" in dup_res.json()["detail"]
 

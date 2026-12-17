@@ -257,7 +257,11 @@ def get_organization_pickups(
 
     results: List[PickupResponse] = []
     if scope in ("incoming", "all"):
-        incoming = get_available_pickups(current_vendor=current_vendor, db=db)
+        incoming = get_available_pickups(
+            current_vendor=current_vendor,
+            db=db,
+            max_distance_km=None,
+        )
         results.extend(incoming)
 
     if scope in ("active", "history", "all"):

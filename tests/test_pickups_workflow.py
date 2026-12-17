@@ -196,9 +196,9 @@ def test_privacy_masking_for_unassigned_approved_vendor(workflow_setup):
     payload = {
         "item_category": "pcb",
         "estimated_quantity": "10 computer motherboards",
-        "locality": "Indiranagar",
-        "pin_code": "560038",
-        "address_line": "Flat 301, Palm Court, 100ft Road, Indiranagar",
+        "locality": "Peenya",
+        "pin_code": "560058",
+        "address_line": "Unit 5, Peenya Industrial Area",
         "contact_phone": "+91 98450 99999",
     }
     client.post("/api/pickups/", json=payload, headers={"Authorization": f"Bearer {tokens['citizen']}"})
@@ -212,12 +212,55 @@ def test_privacy_masking_for_unassigned_approved_vendor(workflow_setup):
 
     item = available[0]
     # Check Privacy Masking
-    assert item["address_line"] == "[Restricted to Accepted Vendor - Locality: Indiranagar]"
+    assert item["address_line"] == "[Restricted to Accepted Vendor - Locality: Peenya]"
     assert item["contact_phone"] == "[Protected - Released upon Pickup Acceptance]"
     # General locality and pin remain accessible for logistics
-    assert item["locality"] == "Indiranagar"
-    assert item["pin_code"] == "560038"
+    assert item["locality"] == "Peenya"
+    assert item["pin_code"] == "560058"
     assert item["status"] == "requested"
+
+
+def test_organization_incoming_scope_returns_empty_or_matching_requests(workflow_setup):
+    client, session, tokens = workflow_setup
+    organization_headers = {
+        "Authorization": f"Bearer {tokens['vendor1']}",
+    }
+
+    empty_response = client.get(
+        "/api/pickups/organization?scope=incoming",
+        headers=organization_headers,
+    )
+    assert empty_response.status_code == 200
+    assert empty_response.json() == []
+
+    create_response = client.post(
+        "/api/pickups/",
+        json={
+            "item_category": "battery",
+            "estimated_quantity": "1 battery",
+            "locality": "Peenya",
+            "pin_code": "560058",
+            "address_line": "Test pickup address",
+            "contact_phone": "+91 98450 11111",
+        },
+        headers={"Authorization": f"Bearer {tokens['citizen']}"},
+    )
+    assert create_response.status_code == 201
+
+    incoming_response = client.get(
+        "/api/pickups/organization?scope=incoming",
+        headers=organization_headers,
+    )
+    assert incoming_response.status_code == 200
+    incoming = incoming_response.json()
+    assert [request["id"] for request in incoming] == [create_response.json()["id"]]
+    assert incoming[0]["address_line"].startswith("[Restricted")
+
+    pending_response = client.get(
+        "/api/pickups/organization?scope=incoming",
+        headers={"Authorization": f"Bearer {tokens['pending_vendor']}"},
+    )
+    assert pending_response.status_code == 403
 
 
 def test_pickup_details_are_limited_to_targeted_organization(workflow_setup):
